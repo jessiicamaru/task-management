@@ -1,4 +1,11 @@
 import type { ProjectRole } from './projects.schema.js';
+import {
+  CURSOR_KEY,
+  cursorColumn,
+  decodeCursor,
+  encodeCursor,
+  keysetCondition,
+} from '../../db/keyset.js';
 import { query } from '../../db/pool.js';
 import { withTransaction } from '../../db/transaction.js';
 
@@ -50,7 +57,7 @@ export interface ProjectsRepository {
   listUserProjects(
     userId: string,
     limit: number,
-    cursor?: { updatedAt: string; id: string },
+    cursor?: string,
   ): Promise<{ rows: ProjectListItemRow[]; hasMore: boolean; nextCursor: string | null }>;
   getProjectById(projectId: string, userId: string): Promise<ProjectDetailRow | null>;
   updateProject(
@@ -108,24 +115,29 @@ export class PostgresProjectsRepository implements ProjectsRepository {
   async listUserProjects(
     userId: string,
     limit: number,
-    cursor?: { updatedAt: string; id: string },
+    cursor?: string,
   ): Promise<{ rows: ProjectListItemRow[]; hasMore: boolean; nextCursor: string | null }> {
     const params: unknown[] = [userId];
     let cursorClause = '';
 
-    if (cursor) {
-      params.push(cursor.updatedAt, cursor.id);
-      cursorClause = `AND (p.updated_at, p.id) < ($2, $3)`;
+    const decodedCursor = decodeCursor(cursor);
+    if (decodedCursor) {
+      cursorClause = `AND ${keysetCondition(
+        { column: 'p.updated_at', id: 'p.id', direction: 'DESC' },
+        decodedCursor,
+        params,
+      )}`;
     }
 
     params.push(limit + 1);
     const limitPlaceholder = `$${params.length}`;
 
-    const result = await query<ProjectListItemRow>(
+    const result = await query<ProjectListItemRow & { [CURSOR_KEY]: string }>(
       `SELECT p.id, p.name, p.description, p.owner_id AS "ownerId",
               pm.role, p.created_at AS "createdAt", p.updated_at AS "updatedAt",
               (SELECT COUNT(*)::int FROM project_members WHERE project_id = p.id) AS "memberCount",
-              (SELECT COUNT(*)::int FROM tasks WHERE project_id = p.id) AS "taskCount"
+              (SELECT COUNT(*)::int FROM tasks WHERE project_id = p.id) AS "taskCount",
+              ${cursorColumn('p.updated_at')}
        FROM projects p
        INNER JOIN project_members pm ON p.id = pm.project_id
        WHERE pm.user_id = $1
@@ -136,14 +148,11 @@ export class PostgresProjectsRepository implements ProjectsRepository {
     );
 
     const hasMore = result.rows.length > limit;
-    const rows = hasMore ? result.rows.slice(0, limit) : result.rows;
-    let nextCursor: string | null = null;
-    if (hasMore && rows.length > 0) {
-      const last = rows[rows.length - 1]!;
-      nextCursor = Buffer.from(JSON.stringify({ updatedAt: last.updatedAt, id: last.id })).toString(
-        'base64url',
-      );
-    }
+    const page = hasMore ? result.rows.slice(0, limit) : result.rows;
+    const last = page.at(-1);
+    const nextCursor = hasMore && last ? encodeCursor({ v: last[CURSOR_KEY], id: last.id }) : null;
+    // The cursor value is for paging only; it is not part of the project.
+    const rows = page.map(({ [CURSOR_KEY]: _cursor, ...row }) => row);
 
     return { rows, hasMore, nextCursor };
   }

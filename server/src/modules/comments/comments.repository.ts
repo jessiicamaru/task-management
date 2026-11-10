@@ -1,3 +1,10 @@
+import {
+  CURSOR_KEY,
+  cursorColumn,
+  decodeCursor,
+  encodeCursor,
+  keysetCondition,
+} from '../../db/keyset.js';
 import { query } from '../../db/pool.js';
 
 export interface CommentRow {
@@ -169,25 +176,15 @@ export class PostgresCommentsRepository implements CommentsRepository {
     const params: unknown[] = [taskId];
     const whereConditions: string[] = ['c.task_id = $1'];
 
-    if (cursor) {
-      try {
-        const decoded = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as {
-          createdAt: string;
-          id: string;
-        };
-        if (decoded.createdAt && decoded.id) {
-          params.push(decoded.createdAt);
-          const createdAtPlaceholder = `$${params.length}`;
-          params.push(decoded.id);
-          const idPlaceholder = `$${params.length}`;
-
-          whereConditions.push(
-            `(c.created_at, c.id) > (${createdAtPlaceholder}, ${idPlaceholder})`,
-          );
-        }
-      } catch {
-        // Ignore invalid cursor
-      }
+    const decodedCursor = decodeCursor(cursor);
+    if (decodedCursor) {
+      whereConditions.push(
+        keysetCondition(
+          { column: 'c.created_at', id: 'c.id', direction: 'ASC' },
+          decodedCursor,
+          params,
+        ),
+      );
     }
 
     params.push(limit + 1);
@@ -201,7 +198,8 @@ export class PostgresCommentsRepository implements CommentsRepository {
         c.body,
         c.created_at AS "createdAt", 
         c.updated_at AS "updatedAt",
-        u.name AS "authorName"
+        u.name AS "authorName",
+        ${cursorColumn('c.created_at')}
       FROM task_comments c
       INNER JOIN users u ON c.author_id = u.id
       WHERE ${whereConditions.join(' AND ')}
@@ -209,7 +207,7 @@ export class PostgresCommentsRepository implements CommentsRepository {
       LIMIT ${limitPlaceholder}
     `;
 
-    const result = await query<CommentRow>(sql, params);
+    const result = await query<CommentRow & { [CURSOR_KEY]?: string | null }>(sql, params);
 
     const hasMore = result.rows.length > limit;
     const rows = hasMore ? result.rows.slice(0, limit) : result.rows;
@@ -217,9 +215,7 @@ export class PostgresCommentsRepository implements CommentsRepository {
 
     if (hasMore && rows.length > 0) {
       const last = rows[rows.length - 1]!;
-      nextCursor = Buffer.from(JSON.stringify({ createdAt: last.createdAt, id: last.id })).toString(
-        'base64url',
-      );
+      nextCursor = encodeCursor({ v: last[CURSOR_KEY] ?? null, id: last.id });
     }
 
     return {
