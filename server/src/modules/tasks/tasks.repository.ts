@@ -19,6 +19,8 @@ export interface TaskRow {
 export interface TaskWithUsersRow extends TaskRow {
   assigneeName: string | null;
   createdByName: string;
+  /** Correlated count over task_comments; optional so hand-built rows in tests may omit it. */
+  commentCount?: number | undefined;
   callerRole?: string | undefined;
 }
 
@@ -33,6 +35,7 @@ export interface TaskDto {
   completedAt: string | null;
   assignee: { id: string; name: string } | null;
   createdBy: { id: string; name: string };
+  commentCount: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -50,6 +53,7 @@ export function toTaskDto(row: TaskWithUsersRow): TaskDto {
     assignee:
       row.assigneeId && row.assigneeName ? { id: row.assigneeId, name: row.assigneeName } : null,
     createdBy: { id: row.createdBy, name: row.createdByName },
+    commentCount: row.commentCount ?? 0,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -151,7 +155,8 @@ export class PostgresTasksRepository implements TasksRepository {
          t.due_date AS "dueDate", t.assignee_id AS "assigneeId", t.created_by AS "createdBy",
          t.completed_at AS "completedAt", t.created_at AS "createdAt", t.updated_at AS "updatedAt",
          ua.name AS "assigneeName",
-         uc.name AS "createdByName"
+         uc.name AS "createdByName",
+         (SELECT COUNT(*)::int FROM task_comments c WHERE c.task_id = t.id) AS "commentCount"
        FROM tasks t
        INNER JOIN users uc ON t.created_by = uc.id
        LEFT JOIN users ua ON t.assignee_id = ua.id
@@ -172,6 +177,7 @@ export class PostgresTasksRepository implements TasksRepository {
          t.completed_at AS "completedAt", t.created_at AS "createdAt", t.updated_at AS "updatedAt",
          ua.name AS "assigneeName",
          uc.name AS "createdByName",
+         (SELECT COUNT(*)::int FROM task_comments c WHERE c.task_id = t.id) AS "commentCount",
          pm.role AS "callerRole"
        FROM tasks t
        INNER JOIN project_members pm ON t.project_id = pm.project_id AND pm.user_id = $2
@@ -247,7 +253,8 @@ export class PostgresTasksRepository implements TasksRepository {
          t.due_date AS "dueDate", t.assignee_id AS "assigneeId", t.created_by AS "createdBy",
          t.completed_at AS "completedAt", t.created_at AS "createdAt", t.updated_at AS "updatedAt",
          ua.name AS "assigneeName",
-         uc.name AS "createdByName"
+         uc.name AS "createdByName",
+         (SELECT COUNT(*)::int FROM task_comments c WHERE c.task_id = t.id) AS "commentCount"
        FROM tasks t
        INNER JOIN users uc ON t.created_by = uc.id
        LEFT JOIN users ua ON t.assignee_id = ua.id
@@ -392,7 +399,8 @@ export class PostgresTasksRepository implements TasksRepository {
         t.due_date AS "dueDate", t.assignee_id AS "assigneeId", t.created_by AS "createdBy",
         t.completed_at AS "completedAt", t.created_at AS "createdAt", t.updated_at AS "updatedAt",
         ua.name AS "assigneeName",
-        uc.name AS "createdByName"
+        uc.name AS "createdByName",
+        (SELECT COUNT(*)::int FROM task_comments c WHERE c.task_id = t.id) AS "commentCount"
       FROM tasks t
       INNER JOIN users uc ON t.created_by = uc.id
       LEFT JOIN users ua ON t.assignee_id = ua.id

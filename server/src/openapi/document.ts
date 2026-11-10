@@ -522,6 +522,9 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
       description:
         'Projects, role-based membership and tasks. Every error answers `{ "error": { "code", "message", "details", "requestId" } }`; quote `requestId` when reporting a problem.',
       license: { name: 'MIT', identifier: 'MIT' },
+      // Machine-readable copy of the status rules, so clients (web/) can test their own table
+      // against the contract instead of trusting a hand copy.
+      'x-task-status-transitions': ALLOWED_TRANSITIONS,
     },
     servers: [{ url: '/', description: 'This server' }],
     security: [{ bearerAuth: [] }],

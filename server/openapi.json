@@ -7,6 +7,25 @@
     "license": {
       "name": "MIT",
       "identifier": "MIT"
+    },
+    "x-task-status-transitions": {
+      "todo": [
+        "in_progress",
+        "done",
+        "archived"
+      ],
+      "in_progress": [
+        "todo",
+        "done",
+        "archived"
+      ],
+      "done": [
+        "in_progress",
+        "archived"
+      ],
+      "archived": [
+        "todo"
+      ]
     }
   },
   "servers": [
@@ -574,6 +593,9 @@
               "name"
             ]
           },
+          "commentCount": {
+            "type": "integer"
+          },
           "createdAt": {
             "type": "string"
           },
@@ -592,6 +614,7 @@
           "completedAt",
           "assignee",
           "createdBy",
+          "commentCount",
           "createdAt",
           "updatedAt"
         ]
@@ -686,6 +709,9 @@
                     "name"
                   ]
                 },
+                "commentCount": {
+                  "type": "integer"
+                },
                 "createdAt": {
                   "type": "string"
                 },
@@ -704,6 +730,7 @@
                 "completedAt",
                 "assignee",
                 "createdBy",
+                "commentCount",
                 "createdAt",
                 "updatedAt"
               ]
