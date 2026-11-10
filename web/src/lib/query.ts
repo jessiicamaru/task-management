@@ -1,9 +1,20 @@
-import { QueryClient } from '@tanstack/react-query';
+import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
 
 import { ApiError } from './api-client';
+import { notifySessionExpired } from './session-expiry';
+
+/**
+ * A 401 that reaches the cache is one the silent refresh could not recover: the session is over.
+ * Every query and mutation reports it; session-expiry turns many reports into one redirect.
+ */
+function onError(error: unknown) {
+  if (error instanceof ApiError && error.status === 401) notifySessionExpired();
+}
 
 export function createQueryClient(): QueryClient {
   return new QueryClient({
+    queryCache: new QueryCache({ onError }),
+    mutationCache: new MutationCache({ onError }),
     defaultOptions: {
       queries: {
         staleTime: 1000 * 60, // 1 minute

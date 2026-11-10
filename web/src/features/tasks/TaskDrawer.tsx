@@ -8,7 +8,9 @@ import { TaskComments } from './TaskComments';
 import { useDeleteTask, useTask, useUpdateTask, type TaskChange } from './tasks-api';
 import { STATUS_LABELS, TASK_TRANSITIONS } from './transitions';
 import {
+  ApiErrorView,
   Button,
+  DelayedLoading,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -164,20 +166,17 @@ export function TaskDrawer() {
           </div>
 
           {taskQuery.isPending && (
-            <div className="flex flex-col gap-3 p-5" aria-busy="true">
-              <Skeleton className="h-8 w-3/4" />
-              <Skeleton className="h-24 w-full" />
-              <Skeleton className="h-40 w-full" />
+            <div className="p-5">
+              <DelayedLoading active>
+                <Skeleton className="h-8 w-3/4" />
+                <Skeleton className="h-24 w-full" />
+                <Skeleton className="h-40 w-full" />
+              </DelayedLoading>
             </div>
           )}
 
           {taskQuery.isError && (
-            <p role="alert" className="m-5 rounded-md bg-danger-muted p-3 text-sm text-danger">
-              {taskQuery.error instanceof ApiError && taskQuery.error.status === 404
-                ? 'This task does not exist.'
-                : 'Could not load the task.'}
-              {taskQuery.error instanceof ApiError && ` Request ${taskQuery.error.requestId}.`}
-            </p>
+            <ApiErrorView className="m-5" error={taskQuery.error} onRetry={taskQuery.refetch} />
           )}
 
           {task && (

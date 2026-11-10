@@ -1,5 +1,6 @@
 import { createBrowserRouter, Navigate, type RouteObject } from 'react-router';
 
+import { RouteErrorBoundary } from './ErrorBoundary';
 import { ProtectedRoute, PublicOnlyRoute } from './ProtectedRoute';
 import { AppShell } from '../components/layout';
 import { LoginScreen, RegisterScreen } from '../features/auth';
@@ -8,6 +9,10 @@ import { TaskDrawer, TasksBoardPage } from '../features/tasks';
 import { DevUi } from './routes/DevUi';
 import { NotFound } from './routes/NotFound';
 
+/**
+ * Every route group has its own error boundary, so a screen that throws shows a fallback with a
+ * reload instead of taking the whole app down.
+ */
 export const routes: RouteObject[] = [
   {
     path: '/',
@@ -15,6 +20,7 @@ export const routes: RouteObject[] = [
   },
   {
     element: <PublicOnlyRoute />,
+    errorElement: <RouteErrorBoundary />,
     children: [
       { path: '/login', element: <LoginScreen /> },
       { path: '/register', element: <RegisterScreen /> },
@@ -26,9 +32,11 @@ export const routes: RouteObject[] = [
   },
   {
     element: <ProtectedRoute />,
+    errorElement: <RouteErrorBoundary />,
     children: [
       {
         element: <AppShell />,
+        errorElement: <RouteErrorBoundary />,
         children: [
           { path: '/projects', element: <ProjectsListPage /> },
           { path: '/projects/:projectId', element: <ProjectDetailPage /> },

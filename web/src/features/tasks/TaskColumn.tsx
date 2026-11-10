@@ -5,8 +5,7 @@ import { LoadMore } from './LoadMore';
 import { TaskCard } from './TaskCard';
 import { useTaskPages } from './tasks-api';
 import { canTransition, STATUS_LABELS } from './transitions';
-import { Button, Skeleton } from '../../components/ui';
-import { ApiError } from '../../lib/api-client';
+import { ApiErrorView, Button, Skeleton, DelayedLoading } from '../../components/ui';
 import type { Task, TaskStatus } from '../../lib/api-types';
 import { cn } from '../../lib/utils';
 
@@ -108,18 +107,13 @@ export function TaskColumn({
       </header>
 
       <div className="flex flex-col gap-2">
-        {pages.isPending &&
-          Array.from({ length: 3 }, (_, i) => <Skeleton key={i} className="h-24 w-full" />)}
+        <DelayedLoading active={pages.isPending}>
+          {Array.from({ length: 3 }, (_, i) => (
+            <Skeleton key={i} className="h-24 w-full" />
+          ))}
+        </DelayedLoading>
 
-        {pages.isError && (
-          <p role="alert" className="rounded-md bg-danger-muted p-2 text-xs text-danger">
-            Could not load tasks.
-            {pages.error instanceof ApiError && ` Request ${pages.error.requestId}.`}{' '}
-            <button type="button" className="underline" onClick={() => void pages.refetch()}>
-              Retry
-            </button>
-          </p>
-        )}
+        {pages.isError && <ApiErrorView compact error={pages.error} onRetry={pages.refetch} />}
 
         {tasks.map((task) => (
           <TaskCard

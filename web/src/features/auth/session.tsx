@@ -11,6 +11,7 @@ import {
 
 import { request, setAuthTokenGetter, setRefreshTokenHandler } from '../../lib/api-client';
 import type { User } from '../../lib/api-types';
+import { onSessionExpired, resetSessionExpiry } from '../../lib/session-expiry';
 
 export type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated';
 
@@ -20,6 +21,8 @@ export interface AuthContextValue {
   login: (credentials: { email: string; password: string }) => Promise<void>;
   register: (data: { email: string; password: string; name: string }) => Promise<void>;
   logout: () => Promise<void>;
+  /** True when the session ended on its own (a 401 nobody could recover), not by logging out. */
+  sessionExpired: boolean;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -41,6 +44,7 @@ export function setInMemoryAccessToken(token: string | null): void {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [status, setStatus] = useState<AuthStatus>('loading');
+  const [sessionExpired, setSessionExpired] = useState(false);
   const queryClient = useQueryClient();
   const broadcastChannelRef = useRef<BroadcastChannel | null>(null);
 
@@ -105,6 +109,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [performSilentRefresh]);
 
+  // Many 401s, one redirect: clearing the session sends ProtectedRoute to /login once.
+  useEffect(
+    () =>
+      onSessionExpired(() => {
+        setSessionExpired(true);
+        clearSession();
+      }),
+    [clearSession],
+  );
+
   // Multi-tab logout sync
   useEffect(() => {
     if (typeof BroadcastChannel !== 'undefined') {
@@ -148,6 +162,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (isMounted) {
           setUser(meResponse.user);
           setStatus('authenticated');
+          resetSessionExpiry();
+          setSessionExpired(false);
         }
       } catch {
         if (isMounted) {
@@ -184,6 +200,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     setUser(response.user);
     setStatus('authenticated');
+    resetSessionExpiry();
+    setSessionExpired(false);
   };
 
   const register = async (data: { email: string; password: string; name: string }) => {
@@ -217,7 +235,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, status, login, register, logout }}>
+    <AuthContext.Provider value={{ user, status, login, register, logout, sessionExpired }}>
       {children}
     </AuthContext.Provider>
   );

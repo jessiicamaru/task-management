@@ -1,6 +1,7 @@
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 
+import { RequestId } from './RequestId';
 import { cn } from '../../lib/utils';
 
 export type ToastType = 'success' | 'error' | 'info';
@@ -30,9 +31,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const showToast = (toast: Omit<ToastMessage, 'id'>) => {
     const id = Math.random().toString(36).substring(2, 9);
     setToasts((prev) => [...prev, { ...toast, id }]);
-    setTimeout(() => {
-      removeToast(id);
-    }, 5000);
+    // An error stays until dismissed: the user may need to act on it, or copy its request id.
+    if (toast.type !== 'error') {
+      setTimeout(() => {
+        removeToast(id);
+      }, 6000);
+    }
   };
 
   return (
@@ -45,7 +49,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {toasts.map((toast) => (
           <div
             key={toast.id}
-            role="status"
+            role={toast.type === 'error' ? 'alert' : 'status'}
             className={cn(
               'pointer-events-auto flex items-start gap-3 rounded-lg border p-4 shadow-lg bg-surface text-fg transition-all animate-in slide-in-from-bottom-5',
               toast.type === 'error' && 'border-danger/40',
@@ -64,8 +68,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 <p className="mt-1 text-xs text-fg-muted">{toast.description}</p>
               )}
               {toast.requestId && (
-                <p className="mt-1.5 text-[11px] font-mono text-fg-subtle select-all">
-                  Request ID: {toast.requestId}
+                <p className="mt-1.5">
+                  <RequestId id={toast.requestId} />
                 </p>
               )}
             </div>

@@ -10,8 +10,10 @@ import {
 } from './comments-api';
 import { LoadMore } from './LoadMore';
 import {
+  ApiErrorView,
   Avatar,
   Button,
+  DelayedLoading,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -136,16 +138,15 @@ export function TaskComments({ taskId, projectId, role, user }: TaskCommentsProp
       </h3>
 
       {comments.isPending && (
-        <div className="mt-3 flex flex-col gap-2" aria-busy="true">
-          <Skeleton className="h-14 w-full" />
-          <Skeleton className="h-14 w-full" />
+        <div className="mt-3">
+          <DelayedLoading active>
+            <Skeleton className="h-14 w-full" />
+            <Skeleton className="h-14 w-full" />
+          </DelayedLoading>
         </div>
       )}
       {comments.isError && (
-        <p role="alert" className="mt-3 text-sm text-danger">
-          Could not load comments.
-          {comments.error instanceof ApiError && ` Request ${comments.error.requestId}.`}
-        </p>
+        <ApiErrorView compact className="mt-3" error={comments.error} onRetry={comments.refetch} />
       )}
 
       <ol className="mt-3 flex flex-col gap-3">

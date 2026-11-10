@@ -3,8 +3,13 @@ import { Link } from 'react-router';
 import { LoadMore } from './LoadMore';
 import { DueDate } from './TaskCard';
 import type { useTaskPages } from './tasks-api';
-import { PriorityBadge, Skeleton, StatusBadge } from '../../components/ui';
-import { ApiError } from '../../lib/api-client';
+import {
+  ApiErrorView,
+  DelayedLoading,
+  PriorityBadge,
+  Skeleton,
+  StatusBadge,
+} from '../../components/ui';
 
 /** The dense layout: one table over a single filtered, sorted query. */
 export function TaskListView({ pages }: { pages: ReturnType<typeof useTaskPages> }) {
@@ -12,24 +17,14 @@ export function TaskListView({ pages }: { pages: ReturnType<typeof useTaskPages>
 
   if (pages.isPending) {
     return (
-      <div className="flex flex-col gap-2" aria-busy="true">
+      <DelayedLoading active>
         {Array.from({ length: 6 }, (_, i) => (
           <Skeleton key={i} className="h-10 w-full" />
         ))}
-      </div>
+      </DelayedLoading>
     );
   }
-  if (pages.isError) {
-    return (
-      <p role="alert" className="rounded-md bg-danger-muted p-3 text-sm text-danger">
-        Could not load tasks.
-        {pages.error instanceof ApiError && ` Request ${pages.error.requestId}.`}{' '}
-        <button type="button" className="underline" onClick={() => void pages.refetch()}>
-          Retry
-        </button>
-      </p>
-    );
-  }
+  if (pages.isError) return <ApiErrorView error={pages.error} onRetry={pages.refetch} />;
 
   return (
     <div className="overflow-x-auto rounded-lg border border-border">

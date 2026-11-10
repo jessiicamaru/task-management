@@ -22,7 +22,7 @@ interface LocationState {
 }
 
 export function LoginScreen() {
-  const { login } = useAuth();
+  const { login, sessionExpired } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const state = (location.state as LocationState | null) ?? null;
@@ -73,6 +73,15 @@ export function LoginScreen() {
           <h1 className="text-2xl font-bold tracking-tight text-fg">Sign In to TaskFlow</h1>
           <p className="mt-1 text-sm text-fg-muted">Enter your credentials to continue</p>
         </div>
+
+        {sessionExpired && (
+          <div
+            role="status"
+            className="mb-4 rounded-md border border-warning/40 bg-warning-muted p-3 text-xs text-warning-fg"
+          >
+            Your session ended. Sign in again to pick up where you left off.
+          </div>
+        )}
 
         {state?.registered && (
           <div
