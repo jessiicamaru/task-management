@@ -26,5 +26,8 @@
     // Mirrored in vite.config.ts (resolve.alias): TypeScript and Vite each need telling.
     "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["src"]
+  "include": ["src"],
+  // Tests live in tsconfig.test.json: they may read files outside web/ (the API contract,
+  // server/openapi.json), which a web-only container or image build does not have.
+  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx", "src/test"]
 }
