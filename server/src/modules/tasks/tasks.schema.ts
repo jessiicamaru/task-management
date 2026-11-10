@@ -129,6 +129,7 @@ export const taskSchema = z.object({
   completedAt: z.string().nullable(),
   assignee: userRef.nullable(),
   createdBy: userRef,
+  commentCount: z.number().int(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
