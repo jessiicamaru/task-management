@@ -4,7 +4,7 @@ import { ProtectedRoute, PublicOnlyRoute } from './ProtectedRoute';
 import { AppShell } from '../components/layout';
 import { LoginScreen, RegisterScreen } from '../features/auth';
 import { ProjectDetailPage, ProjectsListPage } from '../features/projects';
-import { TasksBoardPage } from '../features/tasks';
+import { TaskDrawer, TasksBoardPage } from '../features/tasks';
 import { DevUi } from './routes/DevUi';
 import { NotFound } from './routes/NotFound';
 
@@ -32,7 +32,12 @@ export const routes: RouteObject[] = [
         children: [
           { path: '/projects', element: <ProjectsListPage /> },
           { path: '/projects/:projectId', element: <ProjectDetailPage /> },
-          { path: '/projects/:projectId/tasks', element: <TasksBoardPage /> },
+          {
+            path: '/projects/:projectId/tasks',
+            element: <TasksBoardPage />,
+            // The task drawer is a nested route: linkable, and the back button closes it.
+            children: [{ path: ':taskId', element: <TaskDrawer /> }],
+          },
         ],
       },
     ],
