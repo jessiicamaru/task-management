@@ -107,7 +107,11 @@ export const taskListQuerySchema = z.object({
     .default('-createdAt'),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   cursor: z.string().min(1).optional(),
-  includeTotal: z.coerce.boolean().optional(),
+  // Not z.coerce.boolean(): it turns the string "false" into true.
+  includeTotal: z
+    .enum(['true', 'false', '1', '0'], { error: 'includeTotal must be true or false' })
+    .transform((value) => value === 'true' || value === '1')
+    .optional(),
 });
 
 export type TaskListQueryInput = z.infer<typeof taskListQuerySchema>;
