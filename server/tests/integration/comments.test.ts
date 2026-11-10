@@ -139,6 +139,19 @@ describe('Comments API Integration Tests (#31)', () => {
       expect(res.status).toBe(422);
       expect(createCommentSpy).not.toHaveBeenCalled();
     });
+
+    it('returns 422 naming an unknown key instead of dropping it', async () => {
+      const res = await request(app)
+        .post(`/api/v1/tasks/${taskId}/comments`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ body: 'Hello', authorId: otherUserId });
+
+      expect(res.status).toBe(422);
+      expect(res.body.error.details).toEqual([
+        { path: 'body.authorId', message: 'Unknown field "authorId"', code: 'unrecognized_keys' },
+      ]);
+      expect(createCommentSpy).not.toHaveBeenCalled();
+    });
   });
 
   describe('GET /api/v1/tasks/:taskId/comments', () => {
