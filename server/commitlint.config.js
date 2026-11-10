@@ -29,5 +29,9 @@ export default {
   extends: ['@commitlint/config-conventional'],
   rules: {
     'scope-enum': [2, 'always', scopes],
+    // config-conventional also forbids sentence-case and pascal-case, which rejects subjects that
+    // start with a proper noun ("OpenAPI 3.1 …", "ESLint 9 …", "Express …"). Subjects are still
+    // written lower case by convention (docs/commits.md); only Title Case and SHOUTING are refused.
+    'subject-case': [2, 'never', ['start-case', 'upper-case']],
   },
 };

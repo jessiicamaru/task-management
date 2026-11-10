@@ -13,7 +13,9 @@ off the convention turns all of those into guesses.
 <optional footer: Closes #12, BREAKING CHANGE: …>
 ```
 
-- **Subject**: imperative or declarative, lower case, no trailing period, ≤ 72 characters.
+- **Subject**: imperative or declarative, lower case, no trailing period, ≤ 72 characters. A
+  subject may start with a proper noun as written (`OpenAPI 3.1 …`, `ESLint 9 …`); the hook only
+  refuses Title Case and ALL CAPS.
 - **Scope**: optional, but if present it must be from the list below — unknown scopes are an
   error, not a warning. A change spanning several areas takes the **domain** scope
   (`feat(tasks):`), not two scopes.
