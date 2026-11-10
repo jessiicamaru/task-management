@@ -29,6 +29,14 @@ export const ALLOWED_TRANSITIONS: Record<TaskStatus, TaskStatus[]> = {
   archived: ['todo'],
 };
 
+/**
+ * The audit line for a status change (#30). Written only after the guarded UPDATE matched a row:
+ * a request that lost a concurrent race changed nothing, and must not appear in the audit trail.
+ */
+function logTransition(taskId: string, from: TaskStatus, to: TaskStatus, actorId: string): void {
+  logger.info({ taskId, fromStatus: from, toStatus: to, actorId }, 'Task status transitioned');
+}
+
 export class TasksService {
   constructor(private readonly repository: TasksRepository = tasksRepository) {}
 
@@ -108,17 +116,15 @@ export class TasksService {
         } else if (task.status === 'done') {
           updateData.completedAt = null;
         }
-
-        logger.info(
-          { taskId, fromStatus: task.status, toStatus: input.status, actorId: userId },
-          'Task status transitioned',
-        );
       }
     }
 
     const updatedTask = await this.repository.updateTask(taskId, updateData, task.status);
     if (!updatedTask) {
       throw new ConflictError('Task was modified concurrently', 'conflict');
+    }
+    if (updateData.status !== undefined) {
+      logTransition(taskId, task.status, updateData.status, userId);
     }
 
     return toTaskDto(updatedTask);
@@ -158,11 +164,6 @@ export class TasksService {
           ? null
           : undefined;
 
-    logger.info(
-      { taskId, fromStatus: task.status, toStatus: input.status, actorId: userId },
-      'Task status transitioned',
-    );
-
     const updatedTask = await this.repository.updateTask(
       taskId,
       { status: input.status, completedAt },
@@ -172,6 +173,7 @@ export class TasksService {
     if (!updatedTask) {
       throw new ConflictError('Task was modified concurrently', 'conflict');
     }
+    logTransition(taskId, task.status, input.status, userId);
 
     return toTaskDto(updatedTask);
   }
