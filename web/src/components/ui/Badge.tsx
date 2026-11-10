@@ -2,8 +2,8 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowDown,
+  Archive,
   ArrowUp,
-  Ban,
   CheckCircle2,
   Clock,
   ListTodo,
@@ -43,7 +43,8 @@ export function Badge({ variant = 'default', className, children, ...props }: Ba
   );
 }
 
-export type TaskStatus = 'todo' | 'in_progress' | 'blocked' | 'done';
+// The API's statuses (#30). There is no `blocked`.
+export type TaskStatus = 'todo' | 'in_progress' | 'done' | 'archived';
 
 const statusConfig: Record<
   TaskStatus,
@@ -51,8 +52,8 @@ const statusConfig: Record<
 > = {
   todo: { label: 'To Do', variant: 'secondary', icon: ListTodo },
   in_progress: { label: 'In Progress', variant: 'default', icon: Clock },
-  blocked: { label: 'Blocked', variant: 'danger', icon: Ban },
   done: { label: 'Done', variant: 'success', icon: CheckCircle2 },
+  archived: { label: 'Archived', variant: 'outline', icon: Archive },
 };
 
 export function StatusBadge({ status, className }: { status: TaskStatus; className?: string }) {
