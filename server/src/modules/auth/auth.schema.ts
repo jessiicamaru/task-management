@@ -46,3 +46,32 @@ export const logoutSchema = z.object({
 });
 
 export type LogoutInput = z.infer<typeof logoutSchema>;
+
+// ── Responses ────────────────────────────────────────────────────────────────────────────────────
+// Documented in the OpenAPI spec (#32) and kept type-equal to the service results by
+// tests/unit/openapi.types.test.ts.
+
+/** A user as the service returns it (login). */
+export const userSchema = z.object({
+  id: z.uuid(),
+  email: z.string(),
+  name: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+/** The public profile returned by register and /me. */
+export const publicUserSchema = userSchema.pick({
+  id: true,
+  email: true,
+  name: true,
+  createdAt: true,
+});
+
+export const tokenPairSchema = z.object({
+  accessToken: z.string().describe('JWT, sent as `Authorization: Bearer <token>`'),
+  expiresIn: z.number().int().describe('Access token lifetime in seconds'),
+  refreshToken: z.string().describe('Opaque, single-use: each refresh rotates it'),
+});
+
+export const authSessionSchema = tokenPairSchema.extend({ user: userSchema });

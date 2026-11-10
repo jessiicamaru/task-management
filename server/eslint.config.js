@@ -72,7 +72,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['src/config/**', 'tests/**'],
+    files: ['src/config/**', 'tests/**', 'scripts/**'],
     rules: {
       // src/config owns the environment; tests build environments for the processes they spawn.
       'no-process-env': 'off',
@@ -87,7 +87,7 @@ export default tseslint.config(
   },
   {
     // Tests and tooling config import devDependencies by design.
-    files: ['tests/**', '*.config.js'],
+    files: ['tests/**', 'scripts/**', '*.config.js'],
     rules: {
       'n/no-unpublished-import': 'off',
     },

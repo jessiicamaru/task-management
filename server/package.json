@@ -25,9 +25,12 @@
     "migrate:status": "tsx src/db/migration-status.ts",
     "db:cleanup": "tsx src/db/cleanup.ts",
     "seed": "tsx src/db/seed.ts",
-    "prepare": "cd .. && husky server/.husky"
+    "prepare": "cd .. && husky server/.husky",
+    "openapi:generate": "tsx scripts/generate-openapi.ts",
+    "openapi:lint": "redocly lint openapi.json"
   },
   "dependencies": {
+    "@asteasolutions/zod-to-openapi": "^9.1.0",
     "@node-rs/argon2": "^2.2.2",
     "compression": "^1.8.2",
     "cors": "^2.8.6",
@@ -39,12 +42,14 @@
     "pg": "^8.23.1",
     "pino": "^10.4.0",
     "pino-http": "^11.0.0",
+    "swagger-ui-express": "^5.0.1",
     "zod": "^4.6.5"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.2.3",
     "@commitlint/config-conventional": "^21.2.3",
     "@eslint/js": "^9.39.5",
+    "@redocly/cli": "^2.77.0",
     "@types/compression": "^1.8.1",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
@@ -52,6 +57,7 @@
     "@types/node": "^22.20.5",
     "@types/pg": "^8.23.1",
     "@types/supertest": "^7.2.1",
+    "@types/swagger-ui-express": "^4.1.8",
     "eslint": "^9.39.5",
     "eslint-config-prettier": "^10.1.8",
     "eslint-import-resolver-typescript": "^4.4.5",

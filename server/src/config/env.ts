@@ -87,6 +87,9 @@ const rawSchema = z.object({
   // How long a SIGTERM drain may take before the process gives up and exits 1. Keep it below the
   // platform's own SIGKILL grace period, or this timer never gets to fire.
   SHUTDOWN_TIMEOUT_MS: integer(1, 600000, 'an integer between 1 and 600000').default(10000),
+  // Serve the OpenAPI document and Swagger UI under /api/v1. On by default, production included:
+  // it documents an API that requires a token anyway, and makes the deployment self-demonstrating.
+  API_DOCS_ENABLED: boolean.default(true),
   // Commit the image was built from (#37 passes it as a build argument). Optional.
   GIT_SHA: optionalString('a git commit SHA').pipe(
     z
@@ -215,6 +218,9 @@ export function buildConfig(env: Env): Config {
     shutdown: {
       timeoutMs: env.SHUTDOWN_TIMEOUT_MS,
     },
+    docs: {
+      enabled: env.API_DOCS_ENABLED,
+    },
     build: {
       gitSha: env.GIT_SHA ?? null,
     },
@@ -233,6 +239,7 @@ export type Config = DeepReadonly<{
   log: { level: Env['LOG_LEVEL'] };
   rateLimit: { windowMs: number; max: number };
   shutdown: { timeoutMs: number };
+  docs: { enabled: boolean };
   build: { gitSha: string | null };
 }>;
 

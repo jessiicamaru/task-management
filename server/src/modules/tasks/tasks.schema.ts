@@ -111,3 +111,24 @@ export const taskListQuerySchema = z.object({
 });
 
 export type TaskListQueryInput = z.infer<typeof taskListQuerySchema>;
+
+// ── Responses ────────────────────────────────────────────────────────────────────────────────────
+// Documented in the OpenAPI spec (#32) and kept type-equal to TaskDto by
+// tests/unit/openapi.types.test.ts.
+
+const userRef = z.object({ id: z.uuid(), name: z.string() });
+
+export const taskSchema = z.object({
+  id: z.uuid(),
+  projectId: z.uuid(),
+  title: z.string(),
+  description: z.string().nullable(),
+  status: taskStatusEnum,
+  priority: taskPriorityEnum,
+  dueDate: z.string().nullable(),
+  completedAt: z.string().nullable(),
+  assignee: userRef.nullable(),
+  createdBy: userRef,
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});

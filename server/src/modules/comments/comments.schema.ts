@@ -30,3 +30,17 @@ export const commentListQuerySchema = z.object({
 export type CreateCommentInput = z.infer<typeof createCommentSchema>;
 export type UpdateCommentInput = z.infer<typeof updateCommentSchema>;
 export type CommentListQuery = z.infer<typeof commentListQuerySchema>;
+
+// ── Responses ────────────────────────────────────────────────────────────────────────────────────
+// Documented in the OpenAPI spec (#32) and kept type-equal to CommentDto by
+// tests/unit/openapi.types.test.ts.
+
+export const commentSchema = z.object({
+  id: z.uuid(),
+  taskId: z.uuid(),
+  body: z.string(),
+  author: z.object({ id: z.uuid(), name: z.string() }),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  editedAt: z.string().nullable().describe('Set when the body was edited after creation'),
+});

@@ -72,3 +72,43 @@ export const projectMemberParamSchema = z.object({
   id: z.string().uuid('Invalid project ID'),
   userId: z.string().uuid('Invalid user ID'),
 });
+
+// ── Responses ────────────────────────────────────────────────────────────────────────────────────
+// Documented in the OpenAPI spec (#32) and kept type-equal to the repository rows by
+// tests/unit/openapi.types.test.ts.
+
+export const projectSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  description: z.string().nullable(),
+  ownerId: z.uuid(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+/** A project together with the caller's role in it. */
+export const projectWithRoleSchema = projectSchema.extend({ role: projectRoleEnum });
+
+export const projectListItemSchema = projectWithRoleSchema.extend({
+  memberCount: z.number().int(),
+  taskCount: z.number().int(),
+});
+
+export const projectDetailSchema = projectWithRoleSchema.extend({
+  memberCount: z.number().int(),
+  taskCounts: z.object({
+    todo: z.number().int(),
+    inProgress: z.number().int(),
+    done: z.number().int(),
+    archived: z.number().int(),
+    total: z.number().int(),
+  }),
+});
+
+export const projectMemberSchema = z.object({
+  id: z.uuid().describe('The member’s user id'),
+  name: z.string(),
+  email: z.string(),
+  role: projectRoleEnum,
+  joinedAt: z.string(),
+});
