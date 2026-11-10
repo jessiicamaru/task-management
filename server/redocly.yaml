@@ -1,0 +1,7 @@
+# redocly lint configuration for openapi.json (npm run openapi:lint).
+extends:
+  - recommended
+rules:
+  # /healthz and /readyz sit outside authentication and rate limiting by design (#8): they have
+  # no 4xx response to document. Every other operation documents its 4xx responses.
+  operation-4xx-response: off

@@ -187,6 +187,19 @@ These are checked on every pull request by `/gh-pr-review`:
 
 ## API
 
-Served from the running service at `/api/v1/docs` (Swagger UI) and `/api/v1/openapi.json`, generated
-from the zod schemas so it cannot disagree with the validation
-([#32](https://github.com/jessiicamaru/task-management/issues/32)).
+The OpenAPI 3.1 reference is served at `/api/v1/docs` (Swagger UI — use **Authorize** with an
+`accessToken` from `POST /auth/login`) and `/api/v1/openapi.json`, unless `API_DOCS_ENABLED=false`.
+It is generated in [`src/openapi/document.ts`](src/openapi/document.ts) from the same zod schemas
+the routes validate with; response schemas sit beside each module and a type test keeps them equal
+to what the services return.
+
+A copy is committed as [`openapi.json`](openapi.json). After changing a schema or a route:
+
+```bash
+npm run openapi:generate   # rewrite openapi.json
+npm run openapi:lint       # redocly lint — must stay clean
+```
+
+Tests fail if the committed copy differs from the generated one, if a route is missing from the
+spec (or the spec documents a route that does not exist), or if an error response does not use
+the shared `Error` schema.
