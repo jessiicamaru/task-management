@@ -1,0 +1,84 @@
+# Local development stack (#39). `docker compose up` → API on :3000, Adminer on :8080,
+# PostgreSQL on :5433. See docs/docker.md for the command reference.
+#
+# Configuration comes from a root .env (copy .env.example) when present; every value has a default
+# that works out of the box. Personal tweaks go in docker-compose.override.yml (gitignored; see
+# docker-compose.override.yml.example).
+
+name: task-management
+
+services:
+  db:
+    # Match Render's managed PostgreSQL major version: a migration that works on 16 locally is
+    # what has to work there (#46).
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: task_management
+    # 5433, not 5432: a PostgreSQL installed on the host would otherwise shadow the container's,
+    # and connections, migrations and seeds would silently go to the wrong database.
+    ports:
+      - '${DB_PORT:-5433}:5432'
+    volumes:
+      # Named volume: `down` keeps the data, `down -v` deletes it.
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d task_management']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+      target: dev
+    # The same entrypoint as production: wait for the database, migrate, then run the dev server.
+    # Every `up` applies pending migrations, which is what you want after pulling. Set
+    # RUN_MIGRATIONS=false in .env to skip it.
+    entrypoint: ['/bin/sh', '/app/docker/entrypoint.sh']
+    command: ['npm', 'run', 'dev']
+    environment:
+      NODE_ENV: development
+      PORT: 3000
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/task_management
+      DATABASE_SSL: 'false'
+      JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me-at-least-32-chars}
+      # The browser's origin, not a container name: the web app is opened at localhost:5173.
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
+      RUN_MIGRATIONS: ${RUN_MIGRATIONS:-true}
+      # Bind-mounted file events are often not delivered on Windows/WSL and macOS; tsx watch then
+      # never restarts. CHOKIDAR_USEPOLLING=true in .env switches it to polling (costs CPU).
+      CHOKIDAR_USEPOLLING: ${CHOKIDAR_USEPOLLING:-false}
+    ports:
+      - '${API_PORT:-3000}:3000'
+    volumes:
+      - ./server:/app
+      # Anonymous volume: masks the host's node_modules so the container keeps its own (Linux,
+      # musl) install instead of the host's (Windows/macOS) one.
+      - /app/node_modules
+      - ./docker/entrypoint.sh:/app/docker/entrypoint.sh:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:3000/healthz > /dev/null || exit 1']
+      interval: 5s
+      timeout: 3s
+      start_period: 60s
+      retries: 30
+
+  adminer:
+    image: adminer:5
+    ports:
+      - '${ADMINER_PORT:-8080}:8080'
+    environment:
+      ADMINER_DEFAULT_SERVER: db
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:

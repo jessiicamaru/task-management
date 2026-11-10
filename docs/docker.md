@@ -68,3 +68,37 @@ The entrypoint uses `wait`, so the second instance blocks on the lock and then f
 apply. Verified by starting two containers at once against an empty database: one applied the three
 migrations, the other logged "No migrations to run!", both served, and `pgmigrations` held three
 rows.
+
+## Local stack (docker compose)
+
+`docker-compose.yml` at the repository root runs PostgreSQL, the API and Adminer. Defaults work
+without any configuration; copy `.env.example` to `.env` to change them.
+
+| Service | URL | Notes |
+| --- | --- | --- |
+| `api` | http://localhost:3000 (`/api/v1/docs` for the reference) | dev target, `tsx watch`, sources bind-mounted |
+| `db` | `localhost:5433`, user `postgres`, database `task_management` | PostgreSQL 16, named volume `pgdata` |
+| `adminer` | http://localhost:8080 | server `db`, user `postgres`, password from `POSTGRES_PASSWORD` |
+
+```bash
+docker compose up -d                       # start (first run builds the api image)
+docker compose logs -f api                 # follow the API log
+docker compose exec api npm run migrate:up # migrations (also applied on every start)
+docker compose exec api npm run seed       # demo data; users alice/bob/carol@example.com, Password123!
+docker compose exec db psql -U postgres -d task_management
+docker compose down                        # stop; the database is kept
+docker compose down -v                     # stop AND DELETE the database volume
+```
+
+- **Port 5433, not 5432.** A PostgreSQL installed on the host would otherwise shadow the
+  container's, and migrations and seeds would silently land in the wrong database.
+- **Migrations on start.** The api service uses the same entrypoint as production, so every `up`
+  applies pending migrations — what you want after pulling. `RUN_MIGRATIONS=false` in `.env` skips it.
+- **Hot reload on Windows / WSL / macOS.** File events from bind mounts often do not reach the
+  container, so `tsx watch` never restarts. Set `CHOKIDAR_USEPOLLING=true` in `.env` (polling costs
+  CPU, so it is off by default).
+- **`node_modules`** is an anonymous volume: the container keeps its own Linux install instead of
+  the host's.
+- **No separate test database.** Integration tests (#33) isolate themselves with their own schema,
+  so they can share this database.
+- **PostgreSQL 16** to match the major version provisioned on Render (#46); change both together.
