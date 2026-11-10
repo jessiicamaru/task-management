@@ -133,6 +133,7 @@ export function TasksBoardPage() {
 
       {showEmpty && !filtering && projectHasNoTasks && (
         <EmptyState
+          kind="none-yet"
           icon={<ListTodo className="h-6 w-6" aria-hidden="true" />}
           title="No tasks in this project yet"
           description="Create the first one to get the board started."
@@ -143,6 +144,7 @@ export function TasksBoardPage() {
       )}
       {showEmpty && filtering && (
         <EmptyState
+          kind="no-matches"
           icon={<FilterX className="h-6 w-6" aria-hidden="true" />}
           title="No tasks match these filters"
           description="The project has tasks; none fit the current filters."

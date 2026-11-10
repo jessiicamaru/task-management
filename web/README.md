@@ -87,3 +87,59 @@ must stay on the server.
   decision recorded in [#53](https://github.com/jessiicamaru/task-management/issues/53).
 - Every interactive element is reachable by keyboard and labelled. Accessibility is part of the
   acceptance criteria, not a follow-up.
+
+## Loading, empty and error states
+
+Every list and detail screen has all three, from shared components in `src/components/ui/`:
+
+| Screen | Loading | Empty | Error |
+| --- | --- | --- | --- |
+| Projects list | card skeletons | `none-yet` (create a project) | `ApiErrorView` |
+| Project detail | header skeleton | none (a project always exists) | `ApiErrorView` + back link |
+| Task board / list | column and row skeletons | `none-yet` vs `no-matches` | `ApiErrorView` per column |
+| Task drawer | field skeletons | none | `ApiErrorView` |
+| Comments | comment skeletons | composer only | `ApiErrorView` (compact) |
+
+- **Loading**: `DelayedLoading` shows nothing for 200 ms (a fast response never flashes), then the
+  skeleton, then after 10 s a "server is waking up" message. On the free tier a cold start takes up
+  to a minute, and that message keeps it from reading as broken.
+- **Empty**: `EmptyState kind=...` with `none-yet` (offer to create), `no-matches` (offer to clear
+  the filters) or `not-visible` (explain why nothing is shown).
+- **Error**: `ApiErrorView` is the one renderer for a failed request:
+
+  | Status | Treatment |
+  | --- | --- |
+  | 401 | session ended, back to sign-in **once** however many requests failed (`lib/session-expiry.ts`) |
+  | 403 | no permission, naming the role needed when known |
+  | 404 | not found; never mentions permissions (non-members get 404 too) |
+  | 409 | changed meanwhile; the task drawer shows the current value and a Reapply |
+  | 422 | field-level through `toFormErrors`; otherwise the field list |
+  | 429 | "try again in N seconds" from `Retry-After` |
+  | 5xx, timeout, network | retry button |
+
+  Every error surface shows the `requestId` with a copy button. Error toasts stay until dismissed.
+- **Render errors**: a root `ErrorBoundary` and a per-route `errorElement` show a reload and the
+  request id, never a white page.
+- **Offline**: a banner while the browser is offline. TanStack Query pauses mutations and sends
+  them on reconnect; the banner says how many are waiting.
+
+## Mutation pattern
+
+Every optimistic mutation follows the same steps. The second is the one skipped under time
+pressure, and skipping it leaves the UI showing a change the server rejected:
+
+1. `onMutate`: `cancelQueries` for the affected keys, **snapshot** them, apply the change.
+2. `onError`: **restore the snapshot and tell the user** (toast with the reason and request id).
+3. `onSuccess`: write the server's version into the cache.
+4. `onSettled`: invalidate, so the cache converges on the server.
+
+See `useChangeTaskStatus` and `useUpdateTask` in `src/features/tasks/tasks-api.ts`. Mutations that
+are not optimistic (most project and member changes) skip steps 1 and 2 and report failures from
+the caller.
+
+## Fault injector (development only)
+
+`npm run dev` shows a **Fault** selector in the bottom-left corner. It makes every API call outside
+`/auth` fail a chosen way (401, 403, 404, 409, 429, 500, network down, or a 12-second response that
+crosses the cold-start threshold) so each treatment above can be checked by hand. It is compiled
+out of production builds (`import.meta.env.DEV`). `/dev/ui` shows every treatment side by side.

@@ -1,6 +1,8 @@
 import { useState } from 'react';
 
 import {
+  ApiErrorView,
+  DelayedLoading,
   Avatar,
   Badge,
   Button,
@@ -31,6 +33,7 @@ import {
   TooltipTrigger,
   useToast,
 } from '../../components/ui';
+import { ApiError } from '../../lib/api-client';
 import { useTheme } from '../../lib/theme';
 
 export function DevUi() {
@@ -274,6 +277,35 @@ export function DevUi() {
           description="You don't have any tasks in this project yet. Start by creating your first task."
           action={<Button variant="primary">Create First Task</Button>}
         />
+      </section>
+
+      {/* Error treatments (#62): one per status, as ApiErrorView renders them */}
+      <section className="space-y-4">
+        <h2 className="text-xl font-semibold border-b border-border pb-2">Error treatments</h2>
+        <div className="grid gap-3 md:grid-cols-2">
+          {[0, 401, 403, 404, 409, 422, 429, 500].map((status) => (
+            <ApiErrorView
+              key={status}
+              roleNeeded={status === 403 ? 'admin' : undefined}
+              onRetry={() => undefined}
+              error={
+                new ApiError({
+                  status,
+                  code: `demo_${status}`,
+                  message: `Demo ${status}`,
+                  requestId: `demo-${status}-0d6f`,
+                  retryAfter: status === 429 ? 30 : undefined,
+                  details:
+                    status === 422 ? [{ path: 'body.title', message: 'Required' }] : undefined,
+                })
+              }
+            />
+          ))}
+        </div>
+        <h3 className="text-sm font-semibold">Slow load (shows after 10 s)</h3>
+        <DelayedLoading active>
+          <Skeleton className="h-16 w-full" />
+        </DelayedLoading>
       </section>
     </div>
   );

@@ -1,6 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
-  AlertCircle,
   ArrowLeft,
   Crown,
   Edit2,
@@ -31,9 +30,11 @@ import {
   useUpdateProject,
 } from './projects-api';
 import {
+  ApiErrorView,
   Avatar,
   Badge,
   Button,
+  DelayedLoading,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -289,31 +290,28 @@ export function ProjectDetailPage() {
 
   if (isProjectLoading) {
     return (
-      <div className="space-y-6">
-        <Skeleton className="h-6 w-32" />
-        <div className="rounded-lg border border-border bg-surface p-6 space-y-4">
-          <Skeleton className="h-8 w-64" />
-          <Skeleton className="h-4 w-96" />
+      <DelayedLoading active>
+        <div className="space-y-6">
+          <Skeleton className="h-6 w-32" />
+          <div className="rounded-lg border border-border bg-surface p-6 space-y-4">
+            <Skeleton className="h-8 w-64" />
+            <Skeleton className="h-4 w-96" />
+          </div>
         </div>
-      </div>
+      </DelayedLoading>
     );
   }
 
   if (isProjectError || !project) {
     return (
-      <div className="rounded-lg border border-danger/30 bg-danger/10 p-8 text-center">
-        <AlertCircle className="h-10 w-10 text-danger mx-auto mb-3" />
-        <h2 className="text-lg font-semibold text-fg">Project Not Found</h2>
-        <p className="text-sm text-fg-muted mt-1 max-w-md mx-auto">
-          {projectError instanceof ApiError
-            ? projectError.message
-            : 'The project you requested does not exist or you do not have permission to view it.'}
-        </p>
-        <Link to="/projects" className="inline-block mt-4">
-          <Button variant="outline">
-            <ArrowLeft className="h-4 w-4 mr-2" />
-            Back to Projects
-          </Button>
+      <div className="flex flex-col gap-4">
+        <ApiErrorView error={projectError} onRetry={() => window.location.reload()} />
+        <Link
+          to="/projects"
+          className="inline-flex items-center gap-2 text-sm text-fg-muted hover:text-fg"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Back to projects
         </Link>
       </div>
     );

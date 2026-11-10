@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { AlertCircle, FolderKanban, Plus, Trash2, Users } from 'lucide-react';
+import { FolderKanban, Plus, Trash2, Users } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router';
@@ -8,8 +8,10 @@ import { z } from 'zod';
 import { can } from './permissions';
 import { useCreateProject, useDeleteProject, useProjects } from './projects-api';
 import {
+  ApiErrorView,
   Badge,
   Button,
+  DelayedLoading,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -121,7 +123,7 @@ export function ProjectsListPage() {
         </Button>
       </div>
 
-      {isLoading && (
+      <DelayedLoading active={isLoading}>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {[1, 2, 3].map((n) => (
             <div key={n} className="rounded-lg border border-border bg-surface p-5 space-y-4">
@@ -138,23 +140,9 @@ export function ProjectsListPage() {
             </div>
           ))}
         </div>
-      )}
+      </DelayedLoading>
 
-      {isError && (
-        <div className="rounded-lg border border-danger/30 bg-danger/10 p-6 text-center">
-          <AlertCircle className="h-8 w-8 text-danger mx-auto mb-2" />
-          <h3 className="text-base font-semibold text-fg">Failed to load projects</h3>
-          <p className="text-sm text-fg-muted mt-1">
-            {error instanceof ApiError ? error.message : 'An unexpected error occurred.'}
-          </p>
-          {error instanceof ApiError && error.requestId && (
-            <p className="text-xs text-fg-subtle mt-1 font-mono">Request ID: {error.requestId}</p>
-          )}
-          <Button variant="outline" size="sm" onClick={() => void refetch()} className="mt-4">
-            Try again
-          </Button>
-        </div>
-      )}
+      {isError && <ApiErrorView error={error} onRetry={refetch} />}
 
       {!isLoading && !isError && projects.length === 0 && (
         <EmptyState

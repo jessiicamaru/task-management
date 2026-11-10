@@ -1,6 +1,7 @@
 import type { FieldValues, Path, UseFormSetError } from 'react-hook-form';
 
 import type { ApiErrorDetail, ApiErrorPayload } from './api-types';
+import { getFault, SLOW_FAULT_MS } from './fault-injector';
 
 function getApiBaseUrl(): string {
   const envUrl = import.meta.env.VITE_API_URL as string | undefined;
@@ -12,6 +13,8 @@ export class ApiError extends Error {
   readonly code: string;
   readonly details?: ApiErrorDetail[] | undefined;
   readonly requestId: string;
+  /** Seconds to wait before retrying, from `Retry-After` (429). */
+  readonly retryAfter?: number | undefined;
 
   constructor({
     status,
@@ -19,12 +22,14 @@ export class ApiError extends Error {
     message,
     details,
     requestId,
+    retryAfter,
   }: {
     status: number;
     code: string;
     message: string;
     details?: ApiErrorDetail[] | undefined;
     requestId: string;
+    retryAfter?: number | undefined;
   }) {
     super(message);
     this.name = 'ApiError';
@@ -32,6 +37,7 @@ export class ApiError extends Error {
     this.code = code;
     this.details = details;
     this.requestId = requestId;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -102,6 +108,15 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     }
   }
 
+  const fault = path.includes('/auth/') ? 'none' : getFault();
+  if (fault !== 'none') {
+    const injected = await injectFault(fault, method, path);
+    if (injected) {
+      clearTimeout(timer);
+      throw injected;
+    }
+  }
+
   const startTime = Date.now();
   let response: Response | undefined;
 
@@ -119,6 +134,8 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   } catch (err: unknown) {
     clearTimeout(timer);
     if (err instanceof Error && err.name === 'AbortError') {
+      // A caller's own abort (superseded query) is not an error to render; let it propagate.
+      if (signal?.aborted) throw err;
       throw new ApiError({
         status: 408,
         code: 'request_timeout',
@@ -126,7 +143,13 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
         requestId: 'unknown',
       });
     }
-    throw err;
+    // fetch rejects with a TypeError when the network is down or the server unreachable.
+    throw new ApiError({
+      status: 0,
+      code: 'network_error',
+      message: 'Could not reach the server. Check your connection and try again.',
+      requestId: 'unknown',
+    });
   } finally {
     clearTimeout(timer);
     if (import.meta.env.DEV) {
@@ -138,6 +161,9 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   }
 
   const requestIdHeader = response.headers.get('x-request-id') || 'unknown';
+  const retryAfterHeader = Number(response.headers.get('retry-after'));
+  const retryAfter =
+    Number.isFinite(retryAfterHeader) && retryAfterHeader > 0 ? retryAfterHeader : undefined;
 
   if (!response.ok) {
     let parsedBody: ApiErrorPayload | null = null;
@@ -174,6 +200,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
         message: parsedBody.error.message || `Request failed with status ${response.status}`,
         details: parsedBody.error.details,
         requestId: parsedBody.error.requestId || requestIdHeader,
+        retryAfter,
       });
     }
 
@@ -182,6 +209,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       code: `http_${response.status}`,
       message: response.statusText || `HTTP error ${response.status}`,
       requestId: requestIdHeader,
+      retryAfter,
     });
   }
 
@@ -194,6 +222,32 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   } catch {
     return undefined as unknown as T;
   }
+}
+
+/** Dev-only: the error (or delay) the fault injector asks for. */
+async function injectFault(fault: string, method: string, path: string): Promise<ApiError | null> {
+  if (fault === 'slow') {
+    await new Promise((resolve) => setTimeout(resolve, SLOW_FAULT_MS));
+    return null;
+  }
+  const requestId = `fault-${fault}-${Date.now().toString(36)}`;
+  if (fault === 'network') {
+    return new ApiError({
+      status: 0,
+      code: 'network_error',
+      message: 'Injected network failure',
+      requestId,
+    });
+  }
+  const status = Number(fault);
+  console.warn(`[fault injector] ${method} ${path} -> ${status}`);
+  return new ApiError({
+    status,
+    code: `injected_${status}`,
+    message: `Injected ${status} from the dev fault injector`,
+    requestId,
+    retryAfter: status === 429 ? 30 : undefined,
+  });
 }
 
 /**
