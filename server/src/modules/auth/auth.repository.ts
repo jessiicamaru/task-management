@@ -48,6 +48,11 @@ export interface AuthRepository {
   updateUserPasswordHash(id: string, passwordHash: string): Promise<void>;
   createRefreshToken(data: CreateRefreshTokenData): Promise<RefreshTokenRow>;
   findRefreshTokenByHash(tokenHash: string): Promise<RefreshTokenRow | null>;
+  /**
+   * Atomically marks a live token as used. Resolves false when it was already revoked — including
+   * by a concurrent refresh of the same token a moment earlier.
+   */
+  claimRefreshToken(id: string): Promise<boolean>;
   revokeRefreshToken(id: string, replacedBy?: string): Promise<void>;
   revokeFamily(familyId: string): Promise<void>;
 }
@@ -131,6 +136,19 @@ export class PostgresAuthRepository implements AuthRepository {
       [tokenHash],
     );
     return result.rows[0] ?? null;
+  }
+
+  async claimRefreshToken(id: string): Promise<boolean> {
+    // The `revoked_at IS NULL` predicate makes this the race's referee: of two concurrent refreshes
+    // of one token, exactly one UPDATE matches the row.
+    const result = await query(
+      `UPDATE refresh_tokens
+       SET revoked_at = now()
+       WHERE id = $1 AND revoked_at IS NULL
+       RETURNING id`,
+      [id],
+    );
+    return (result.rowCount ?? 0) === 1;
   }
 
   async revokeRefreshToken(id: string, replacedBy?: string): Promise<void> {

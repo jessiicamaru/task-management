@@ -40,6 +40,7 @@ describe('Full Auth Flow Integration Tests', () => {
       updateUserPasswordHash: vi.fn(),
       createRefreshToken: createRefreshTokenSpy,
       findRefreshTokenByHash: vi.fn(),
+      claimRefreshToken: vi.fn().mockResolvedValue(true),
       revokeRefreshToken: vi.fn(),
       revokeFamily: vi.fn(),
     } as unknown as AuthRepository;
