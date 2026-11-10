@@ -1,4 +1,4 @@
-# Local development stack (#39). `docker compose up` → API on :3000, Adminer on :8080,
+# Local development stack (#39, #65). `docker compose up` → UI on :5173, API on :3000, Adminer on :8080,
 # PostgreSQL on :5433. See docs/docker.md for the command reference.
 #
 # Configuration comes from a root .env (copy .env.example) when present; every value has a default
@@ -69,6 +69,28 @@ services:
       timeout: 3s
       start_period: 60s
       retries: 30
+
+  web:
+    build:
+      context: ./web
+      target: dev
+    command: ['npm', 'run', 'dev', '--', '--host', '0.0.0.0']
+    environment:
+      # The BROWSER's view of the API, not the container's: the request is made by the browser on
+      # the host, so localhost:3000 is right and http://api:3000 — the value that looks right in a
+      # compose file — fails. The API's CORS_ORIGINS must list http://localhost:5173 (it does).
+      VITE_API_URL: http://localhost:${API_PORT:-3000}
+      CHOKIDAR_USEPOLLING: ${CHOKIDAR_USEPOLLING:-false}
+    ports:
+      - '${WEB_PORT:-5173}:5173'
+    volumes:
+      - ./web:/app
+      - /app/node_modules
+    # One-way: the UI waits for the API, never the reverse. `docker compose up db api` runs the
+    # backend alone.
+    depends_on:
+      api:
+        condition: service_healthy
 
   adminer:
     image: adminer:5

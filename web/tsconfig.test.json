@@ -1,0 +1,10 @@
+{
+  // Tests and test helpers, checked by `npm run typecheck` (tsc -b). Kept out of tsconfig.app.json
+  // because the contract test imports ../server/openapi.json, outside web/.
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.test.tsbuildinfo"
+  },
+  "include": ["src"],
+  "exclude": []
+}

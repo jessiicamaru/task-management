@@ -78,10 +78,12 @@ without any configuration; copy `.env.example` to `.env` to change them.
 | --- | --- | --- |
 | `api` | http://localhost:3000 (`/api/v1/docs` for the reference) | dev target, `tsx watch`, sources bind-mounted |
 | `db` | `localhost:5433`, user `postgres`, database `task_management` | PostgreSQL 16, named volume `pgdata` |
+| `web` | http://localhost:5173 | Vite dev server, `web/src` bind-mounted, HMR |
 | `adminer` | http://localhost:8080 | server `db`, user `postgres`, password from `POSTGRES_PASSWORD` |
 
 ```bash
-docker compose up -d                       # start (first run builds the api image)
+docker compose up -d                       # everything (first run builds the images)
+docker compose up -d db api                # backend only — the UI is not started
 docker compose logs -f api                 # follow the API log
 docker compose exec api npm run migrate:up # migrations (also applied on every start)
 docker compose exec api npm run seed       # demo data; users alice/bob/carol@example.com, Password123!
@@ -102,3 +104,18 @@ docker compose down -v                     # stop AND DELETE the database volume
 - **No separate test database.** Integration tests (#33) isolate themselves with their own schema,
   so they can share this database.
 - **PostgreSQL 16** to match the major version provisioned on Render (#46); change both together.
+
+### The web service
+
+- **`VITE_API_URL=http://localhost:3000`, not `http://api:3000`.** The API is called by the
+  *browser* on the host, not by the web container, so the service name — which looks right in a
+  compose file — does not resolve. The API's `CORS_ORIGINS` lists `http://localhost:5173`; with
+  credentialed CORS it must be that exact origin, never `*`.
+- **`--host 0.0.0.0`.** Vite binds to localhost inside the container by default: the port is
+  published and nothing answers, with no error.
+- **Hot reload** needs `CHOKIDAR_USEPOLLING=true` on Windows / WSL / macOS, as for the API.
+- The UI waits for the API to be healthy; the API never waits for the UI.
+- `web/Dockerfile` has a `dev` target (this service) and a `build` target that type-checks the app
+  and bundles `dist/` for CI artefacts. Production is a Render Static Site (#66) and needs no image.
+- Running Vite on the host instead (`cd web && npm run dev`) is faster on Windows and macOS and
+  works against the containerised API unchanged.

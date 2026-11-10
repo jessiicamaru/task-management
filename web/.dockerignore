@@ -1,0 +1,10 @@
+# Build context filter for web/Dockerfile.
+node_modules
+dist
+coverage
+.env
+.env.*
+!.env.example
+Dockerfile
+.dockerignore
+*.log

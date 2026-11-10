@@ -20,13 +20,26 @@ export default defineConfig(({ mode }) => {
       react(),
       tailwindcss(),
       // Type errors in the dev overlay, not only in `npm run build`.
-      mode === 'development' && checker({ typescript: { buildMode: true } }),
+      // The app only (not the tests, which read ../server/openapi.json): the overlay must work in
+      // a container that mounts web/ alone. `npm run typecheck` still covers the tests.
+      mode === 'development' &&
+        checker({ typescript: { buildMode: true, tsconfigPath: 'tsconfig.app.json' } }),
     ],
     resolve: {
       // Mirrors `paths` in tsconfig.app.json.
       alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
     },
-    server: { port: 5173, strictPort: true },
+    server: {
+      port: 5173,
+      strictPort: true,
+      // Bind-mounted file events are often not delivered in containers on Windows/WSL/macOS, so
+      // hot reload silently stops. CHOKIDAR_USEPOLLING=true (compose .env) switches to polling;
+      // off by default because it costs CPU.
+      // (Only set when polling: `watch: null` would turn file watching off entirely.)
+      ...(process.env.CHOKIDAR_USEPOLLING === 'true'
+        ? { watch: { usePolling: true, interval: 300 } }
+        : {}),
+    },
     test: {
       environment: 'jsdom',
       globals: true,
