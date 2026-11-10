@@ -15,9 +15,12 @@ The demo password is `Password123!` for `alice@example.com`, `bob@example.com`, 
 test outsider. Generate a planner-sized dataset with `npm run seed -- --tasks 50000`.
 
 Create migrations with `npm run migrate:create -- descriptive-name`. Migrations are timestamped,
-ordered, SQL-in-JavaScript files with a working `down`. `node-pg-migrate` uses a PostgreSQL advisory
-lock by default, so simultaneous app boots cannot apply a migration twice. The container will run
-migrations before starting the API; consequently a bad migration intentionally blocks that boot.
+ordered, SQL-in-JavaScript files with a working `down`. `node-pg-migrate` takes a PostgreSQL advisory
+lock, so simultaneous app boots cannot apply a migration twice — but its default lock mode is
+`fail`, which makes the second boot exit with "Another migration is already running". The container
+entrypoint therefore runs `--advisory-lock-mode wait`: the second instance waits, then finds nothing
+to apply (verified with two containers, see `docs/docker.md`). A bad migration intentionally blocks
+the boot.
 
 Use expand/deploy/backfill/contract for schema changes: add compatible columns first, deploy code
 that handles both shapes, backfill, and remove old columns only in a later release. Render can run
