@@ -6,11 +6,12 @@ export const commentBodySchema = z
   .min(1, 'Body must not be empty')
   .max(5000, 'Body must not exceed 5000 characters');
 
-export const createCommentSchema = z.object({
+// Strict, like every request body (#25): an unknown key is a 422 naming it, not silently dropped.
+export const createCommentSchema = z.strictObject({
   body: commentBodySchema,
 });
 
-export const updateCommentSchema = z.object({
+export const updateCommentSchema = z.strictObject({
   body: commentBodySchema,
 });
 

@@ -3593,7 +3593,8 @@
                 },
                 "required": [
                   "body"
-                ]
+                ],
+                "additionalProperties": false
               }
             }
           }
@@ -3714,7 +3715,8 @@
                 },
                 "required": [
                   "body"
-                ]
+                ],
+                "additionalProperties": false
               }
             }
           }
