@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 
 import { formatDueDate } from './format';
+import { TaskComments } from './TaskComments';
 import { useDeleteTask, useTask, useUpdateTask, type TaskChange } from './tasks-api';
 import { STATUS_LABELS, TASK_TRANSITIONS } from './transitions';
 import {
@@ -19,6 +20,7 @@ import {
 } from '../../components/ui';
 import { ApiError } from '../../lib/api-client';
 import type { ProjectMember, Task, TaskPriority, TaskStatus } from '../../lib/api-types';
+import { useAuth } from '../auth/session';
 import { useProject, useProjectMembers } from '../projects/projects-api';
 
 const PRIORITIES: TaskPriority[] = ['low', 'medium', 'high', 'urgent'];
@@ -78,6 +80,7 @@ export function TaskDrawer() {
   const { search } = useLocation();
   const { showToast } = useToast();
 
+  const { user: currentUser } = useAuth();
   const project = useProject(projectId);
   const members = useProjectMembers(projectId);
   const taskQuery = useTask(taskId);
@@ -393,7 +396,7 @@ export function TaskDrawer() {
                 </div>
               )}
 
-              {/* Comments (#61) render below this line. */}
+              <TaskComments taskId={task.id} projectId={projectId} role={role} user={currentUser} />
             </div>
           )}
 

@@ -7,7 +7,10 @@ export type ProjectAction =
   | 'member:update_role'
   | 'member:remove'
   | 'member:leave'
-  | 'project:transfer_ownership';
+  | 'project:transfer_ownership'
+  | 'comment:create'
+  | 'comment:edit'
+  | 'comment:delete';
 
 const ROLE_RANK: Record<ProjectRole, number> = {
   owner: 4,
@@ -22,6 +25,8 @@ export interface CanContext {
   currentUserId?: string | undefined;
   isLastOwner?: boolean | undefined;
   newRole?: ProjectRole | undefined;
+  /** For comment actions: who wrote the comment. */
+  authorId?: string | undefined;
 }
 
 /**
@@ -92,6 +97,20 @@ export function can(callerRole: ProjectRole, action: ProjectAction, context?: Ca
 
     case 'member:leave':
       return !context?.isLastOwner;
+
+    // Comments (#31): anyone but a viewer posts; only the author edits; the author or a project
+    // owner/admin deletes. An admin may delete someone else's comment but never edit it.
+    case 'comment:create':
+      return callerRank >= ROLE_RANK.member;
+
+    case 'comment:edit':
+      return Boolean(context?.authorId) && context?.authorId === context?.currentUserId;
+
+    case 'comment:delete':
+      return (
+        (Boolean(context?.authorId) && context?.authorId === context?.currentUserId) ||
+        callerRank >= ROLE_RANK.admin
+      );
 
     default:
       return false;
