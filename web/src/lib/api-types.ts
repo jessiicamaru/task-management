@@ -74,9 +74,15 @@ export interface PaginationEnvelope<T> {
   };
 }
 
-export type TaskStatus = 'todo' | 'in_progress' | 'blocked' | 'done';
+export type TaskStatus = 'todo' | 'in_progress' | 'done' | 'archived';
 export type TaskPriority = 'low' | 'medium' | 'high' | 'urgent';
 
+export interface UserRef {
+  id: string;
+  name: string;
+}
+
+/** Mirrors the API's `Task` schema (server/openapi.json, #32). */
 export interface Task {
   id: string;
   projectId: string;
@@ -84,9 +90,28 @@ export interface Task {
   description: string | null;
   status: TaskStatus;
   priority: TaskPriority;
-  assigneeId: string | null;
-  creatorId: string;
+  /** ISO timestamp (UTC); render in the viewer's timezone. */
   dueDate: string | null;
+  /** Set by the server when the task reaches `done`; read-only. */
+  completedAt: string | null;
+  assignee: UserRef | null;
+  createdBy: UserRef;
+  commentCount: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface TaskPage extends PaginationEnvelope<Task> {
+  pagination: PaginationEnvelope<Task>['pagination'] & { total?: number };
+}
+
+/** Mirrors the API's `Comment` schema. */
+export interface Comment {
+  id: string;
+  taskId: string;
+  body: string;
+  author: UserRef;
+  createdAt: string;
+  updatedAt: string;
+  editedAt: string | null;
 }

@@ -413,6 +413,17 @@ export function ProjectDetailPage() {
 
       {/* Tab: Overview */}
       {activeTab === 'overview' && (
+        <div className="flex justify-end">
+          <Link
+            to={`/projects/${project.id}/tasks`}
+            className="inline-flex items-center gap-2 rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg hover:opacity-90"
+          >
+            Open task board
+          </Link>
+        </div>
+      )}
+
+      {activeTab === 'overview' && (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-lg border border-border bg-surface p-5">
             <span className="text-xs font-medium text-fg-muted uppercase tracking-wider">

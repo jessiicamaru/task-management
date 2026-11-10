@@ -159,8 +159,8 @@ export function DevUi() {
             <span className="text-sm font-medium text-fg-muted">Task Status:</span>
             <StatusBadge status="todo" />
             <StatusBadge status="in_progress" />
-            <StatusBadge status="blocked" />
             <StatusBadge status="done" />
+            <StatusBadge status="archived" />
           </div>
           <div className="flex flex-wrap gap-3 items-center pt-2">
             <span className="text-sm font-medium text-fg-muted">Task Priority:</span>
