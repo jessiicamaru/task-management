@@ -109,7 +109,16 @@ export class AuthService {
       throw new UnauthorizedError('User not found', 'invalid_token');
     }
 
-    // Rotate: generate new token in same family and mark old token revoked with replaced_by link
+    // Claim the presented token atomically before issuing a successor. Two concurrent refreshes of
+    // one token both pass the revokedAt check above; only one claim succeeds, and the loser is
+    // treated as reuse. Without this both rotated, leaving two live successors (found by
+    // tests/db/auth/refresh.test.ts).
+    if (!(await this.repository.claimRefreshToken(stored.id))) {
+      await this.repository.revokeFamily(stored.familyId);
+      throw new UnauthorizedError('Refresh token reuse detected', 'invalid_token');
+    }
+
+    // Rotate: generate new token in same family and link the old token to it via replaced_by
     const { rawToken: newRawToken, tokenHash: newTokenHash } = generateRefreshToken();
     const ttlSeconds = parseTtlToSeconds(config.jwt.refreshTtl ?? '7d');
     const expiresAt = new Date(Date.now() + ttlSeconds * 1000);

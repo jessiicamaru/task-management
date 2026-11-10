@@ -35,6 +35,7 @@ describe('AuthService - Unit Tests', () => {
       updateUserPasswordHash: vi.fn(),
       createRefreshToken: createRefreshTokenSpy,
       findRefreshTokenByHash: findRefreshTokenByHashSpy,
+      claimRefreshToken: vi.fn().mockResolvedValue(true),
       revokeRefreshToken: revokeRefreshTokenSpy,
       revokeFamily: revokeFamilySpy,
     } as unknown as AuthRepository;
