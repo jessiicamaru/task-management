@@ -47,3 +47,24 @@ Each instruction adds a layer; deleting a file in a later layer only hides it. A
 one layer and removed in the next is still in the image and can be extracted with `docker save`.
 The only fix is not to copy it — which is what the allowlist is for. Build-time secrets go through
 `RUN --mount=type=secret`, never `COPY` or `ARG`.
+
+## Entrypoint: migrations on start
+
+`docker/entrypoint.sh` runs under `tini` before the server, on every start (and so on every Render
+deploy):
+
+1. **Wait for PostgreSQL** — up to `DB_WAIT_ATTEMPTS` (default 30) tries with backoff capped at 5 s;
+   a database that never answers fails the start instead of hanging it.
+2. **`node-pg-migrate up --advisory-lock-mode wait`** — on failure, exit 1 without starting the
+   server: Render marks the deploy failed and the previous instance keeps serving.
+3. **`exec "$@"`** — the server replaces the shell, so SIGTERM reaches it and the drain (#9) runs.
+
+`RUN_MIGRATIONS=false` skips steps 1–2, for a container pointed at a database someone else
+migrates. `DATABASE_SSL=true` sets `PGSSLMODE=no-verify` for the migration, matching the app.
+
+**Two instances starting together.** node-pg-migrate's advisory-lock mode defaults to `fail`: the
+second instance exits with "Another migration is already running", which would fail the deploy.
+The entrypoint uses `wait`, so the second instance blocks on the lock and then finds nothing to
+apply. Verified by starting two containers at once against an empty database: one applied the three
+migrations, the other logged "No migrations to run!", both served, and `pgmigrations` held three
+rows.

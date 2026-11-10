@@ -48,6 +48,7 @@ RUN apk add --no-cache tini
 COPY --from=deps --chown=node:node /app/node_modules ./node_modules
 COPY --chown=node:node server/package.json ./
 COPY --chown=node:node server/migrations ./migrations
+COPY --chown=node:node --chmod=755 docker/entrypoint.sh ./docker/entrypoint.sh
 COPY --from=build --chown=node:node /app/dist ./dist
 
 # Reported by /healthz as version+sha (#8), so the running build is identifiable from outside.
@@ -62,5 +63,7 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=30s --retries=3 \
   CMD wget -qO- "http://127.0.0.1:${PORT:-3000}/healthz" > /dev/null || exit 1
 
-ENTRYPOINT ["/sbin/tini", "--"]
+# tini → entrypoint (wait for the database, migrate) → exec node. RUN_MIGRATIONS=false skips the
+# middle step for a container pointed at a database someone else migrates.
+ENTRYPOINT ["/sbin/tini", "--", "/app/docker/entrypoint.sh"]
 CMD ["node", "dist/server.js"]
