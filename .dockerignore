@@ -1,0 +1,25 @@
+# Fallback for builds that use the repository root as context without a Dockerfile-specific
+# ignore file. server/Dockerfile has its own allowlist (server/Dockerfile.dockerignore), which
+# BuildKit reads instead of this one.
+
+**/node_modules
+**/npm-debug.log*
+.git
+.github
+**/.env
+**/.env.*
+!**/.env.example
+**/coverage
+**/dist
+**/tests
+docs
+specs
+local
+*.md
+!README.md
+.vscode
+.idea
+.claude
+.specify
+**/Dockerfile
+**/docker-compose*.yml

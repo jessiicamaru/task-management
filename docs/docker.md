@@ -1,0 +1,49 @@
+# Docker
+
+## The API image
+
+`server/Dockerfile` builds from the **repository root** (the entrypoint lives in `docker/`):
+
+```bash
+docker build -f server/Dockerfile -t task-management --build-arg GIT_SHA=$(git rev-parse --short HEAD) .
+```
+
+| Stage | Purpose |
+| --- | --- |
+| `deps` | `npm ci --omit=dev` — production dependencies only |
+| `build` | full `npm ci`, then `tsc` to `dist/` |
+| `dev` | full dependencies for the compose stack, sources bind-mounted |
+| `runtime` | `node_modules` from `deps` + `dist/` from `build` + `migrations/`, as user `node`, under `tini` |
+
+- **Non-root**: the runtime runs as `node` (uid 1000).
+- **`tini` as PID 1** forwards SIGTERM to Node and reaps zombies; `docker stop` drains in-flight
+  requests (#9) and exits 0 in well under the 10 s SIGKILL window.
+- **Layer order**: `package*.json` and `npm ci` come before the source, so a source-only change
+  rebuilds in seconds without reinstalling.
+- **`GIT_SHA`** build argument → `/healthz` reports `version: 0.1.0+<sha>`.
+- **`HEALTHCHECK`** polls `/healthz` for `docker run` and compose; Render uses its own check.
+- **Base image** pinned to a patch version and digest; Dependabot (#44) bumps it.
+- Lint and tests are **not** run in the image build; CI (#41) runs them on every pull request.
+- The native `@node-rs/argon2` module ships a prebuilt musl binary, so Alpine works; it is
+  checked by hashing and verifying a password inside the built image.
+
+## What reaches the image
+
+The build context is filtered by `server/Dockerfile.dockerignore`, an **allowlist**: everything is
+excluded, then only `server/package*.json`, the tsconfigs, `server/src/`, `server/migrations/` and
+`docker/entrypoint.sh` are let back in. A file nobody listed — a `.env`, a dump, a key — cannot be
+copied by accident. The root `.dockerignore` is a denylist fallback for other root-context builds.
+
+Verify rather than trust:
+
+```bash
+docker run --rm --entrypoint sh task-management -c 'ls -A /app; test ! -e /app/.env && echo "no .env: ok"'
+docker history --no-trunc task-management | grep -i -E 'secret|password|token' || echo clean
+```
+
+### A layer is never removed by a later `RUN rm`
+
+Each instruction adds a layer; deleting a file in a later layer only hides it. A secret copied in
+one layer and removed in the next is still in the image and can be extracted with `docker save`.
+The only fix is not to copy it — which is what the allowlist is for. Build-time secrets go through
+`RUN --mount=type=secret`, never `COPY` or `ARG`.
