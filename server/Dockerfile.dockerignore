@@ -1,0 +1,23 @@
+# Build context filter for server/Dockerfile (BuildKit reads <Dockerfile>.dockerignore before the
+# root .dockerignore). The context is the repository root, so this is an ALLOWLIST: ignore
+# everything, then let back in only what the image needs. A file nobody listed — a .env, a dump,
+# a key — cannot reach the image by accident.
+#
+# A later `RUN rm` never removes a file from an earlier layer; not copying it is the only fix.
+# See docs/docker.md.
+
+*
+
+!server/package.json
+!server/package-lock.json
+!server/tsconfig.json
+!server/tsconfig.build.json
+!server/src/
+!server/migrations/
+!docker/entrypoint.sh
+
+# Belt and braces inside the allowed directories.
+**/.env
+**/.env.*
+**/*.test.ts
+**/node_modules
