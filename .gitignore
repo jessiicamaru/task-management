@@ -34,3 +34,6 @@ Thumbs.db
 
 # docker compose personal overrides
 docker-compose.override.yml
+
+# Mount point docker compose creates for docker/entrypoint.sh inside the ./server bind mount
+server/docker/
