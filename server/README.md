@@ -158,13 +158,38 @@ CI, the Dockerfile and Render call these by name — rename one only together wi
 | `npm run typecheck` | `tsc --noEmit` over sources and tests — Vitest and tsx do not type-check |
 | `npm run lint` / `npm run lint:fix` | ESLint 9 flat config with type-aware `typescript-eslint` (`eslint.config.js`) |
 | `npm run format` / `npm run format:check` | Prettier (`.prettierrc`); CI runs the check |
-| `npm test` / `npm run test:watch` | Vitest + Supertest |
+| `npm test` / `npm run test:watch` | Vitest + Supertest, both projects (see Tests) |
+| `npm run test:unit` / `npm run test:integration` | no-database tests / real-PostgreSQL tests |
 | `npm run migrate:up` / `migrate:down` / `migrate:create` / `migrate:status` | Apply, reverse, create and inspect migrations (needs `DATABASE_URL`) |
 | `npm run seed` | Idempotent demo users, projects, comments and 20 tasks; pass `-- --tasks 50000` for index testing |
 | `npm run db:cleanup` | Delete refresh-token records expired for more than 30 days |
 
 See [`docs/database.md`](../docs/database.md) for migration rules, demo credentials and transaction
 conventions.
+
+## Tests
+
+Two Vitest projects:
+
+| Project | Files | Needs | Command |
+| --- | --- | --- | --- |
+| `unit` | `tests/unit`, `tests/integration` | nothing (repositories are injected fakes) | `npm run test:unit` |
+| `db` | `tests/db` | a PostgreSQL — `docker compose up -d db` | `npm run test:integration` |
+
+`npm test` runs both (about 10 s locally). The `db` project:
+
+- **Schema per test file.** `tests/db/setup.ts` creates `test_<random>`, applies the migrations into
+  it and points the app's `DATABASE_URL` at it (`search_path`) before the test imports the app;
+  the schema is dropped after the file. Files therefore run **in parallel** against one server
+  without interfering. Not a rolled-back transaction per test: the code under test opens its own
+  transactions.
+- **Safety.** It refuses any database host other than localhost unless `ALLOW_REMOTE_TEST_DB=1`,
+  and says *"is docker compose up?"* once if the server is unreachable. The database
+  (`task_management_test` on port 5433 by default; see `.env.test.example`) is created if missing.
+- **Helpers** in `tests/helpers/`: `testApp()` (the real app for Supertest, no port bound),
+  `registerUser()` / `loginAs()` / `authedRequest()`, `makeProject()` / `makeTask()` /
+  `addMember()`, and `expectStatus()`, which fails with the endpoint and the response body rather
+  than only "expected 200, got 500".
 
 ## Commits
 
