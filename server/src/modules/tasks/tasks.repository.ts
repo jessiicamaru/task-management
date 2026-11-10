@@ -1,4 +1,11 @@
 import type { TaskPriority, TaskStatus } from './tasks.schema.js';
+import {
+  CURSOR_KEY,
+  cursorColumn,
+  decodeCursor,
+  encodeCursor,
+  keysetCondition,
+} from '../../db/keyset.js';
 import { query } from '../../db/pool.js';
 
 export interface TaskRow {
@@ -364,30 +371,15 @@ export class PostgresTasksRepository implements TasksRepository {
     const nullsClause = sortColumn === 't.due_date' ? ' NULLS LAST' : '';
     const orderByClause = `ORDER BY ${sortColumn} ${direction}${nullsClause}, t.id ${direction}`;
 
-    // Cursor pagination decoding
-    if (cursor) {
-      try {
-        const decoded = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as {
-          sortValue: unknown;
-          id: string;
-        };
-
-        if (decoded && decoded.id) {
-          const op = isDesc ? '<' : '>';
-          if (decoded.sortValue === null || decoded.sortValue === undefined) {
-            // Null sort value in cursor
-            whereConditions.push(`(t.id ${op} $${paramIndex++})`);
-            params.push(decoded.id);
-          } else {
-            whereConditions.push(
-              `(${sortColumn}, t.id) ${op} ($${paramIndex++}, $${paramIndex++})`,
-            );
-            params.push(decoded.sortValue, decoded.id);
-          }
-        }
-      } catch {
-        // Ignore invalid cursor
-      }
+    const decodedCursor = decodeCursor(cursor);
+    if (decodedCursor) {
+      whereConditions.push(
+        keysetCondition(
+          { column: sortColumn, id: 't.id', direction, nullsLast: sortColumn === 't.due_date' },
+          decodedCursor,
+          params,
+        ),
+      );
     }
 
     params.push(limit + 1);
@@ -400,7 +392,8 @@ export class PostgresTasksRepository implements TasksRepository {
         t.completed_at AS "completedAt", t.created_at AS "createdAt", t.updated_at AS "updatedAt",
         ua.name AS "assigneeName",
         uc.name AS "createdByName",
-        (SELECT COUNT(*)::int FROM task_comments c WHERE c.task_id = t.id) AS "commentCount"
+        (SELECT COUNT(*)::int FROM task_comments c WHERE c.task_id = t.id) AS "commentCount",
+        ${cursorColumn(sortColumn)}
       FROM tasks t
       INNER JOIN users uc ON t.created_by = uc.id
       LEFT JOIN users ua ON t.assignee_id = ua.id
@@ -409,7 +402,7 @@ export class PostgresTasksRepository implements TasksRepository {
       LIMIT ${limitPlaceholder}
     `;
 
-    const result = await query<TaskWithUsersRow>(sql, params);
+    const result = await query<TaskWithUsersRow & { [CURSOR_KEY]?: string | null }>(sql, params);
 
     const hasMore = result.rows.length > limit;
     const rows = hasMore ? result.rows.slice(0, limit) : result.rows;
@@ -417,12 +410,7 @@ export class PostgresTasksRepository implements TasksRepository {
 
     if (hasMore && rows.length > 0) {
       const last = rows[rows.length - 1]!;
-      let sortValue: unknown = last.createdAt;
-      if (sortFieldKey === 'dueDate') sortValue = last.dueDate;
-      if (sortFieldKey === 'priority') sortValue = last.priority;
-      if (sortFieldKey === 'status') sortValue = last.status;
-
-      nextCursor = Buffer.from(JSON.stringify({ sortValue, id: last.id })).toString('base64url');
+      nextCursor = encodeCursor({ v: last[CURSOR_KEY] ?? null, id: last.id });
     }
 
     return {

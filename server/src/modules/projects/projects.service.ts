@@ -32,20 +32,6 @@ export class ProjectsService {
     private readonly authRepo: AuthRepository = authRepository,
   ) {}
 
-  private decodeCursor(cursor?: string): { updatedAt: string; id: string } | undefined {
-    if (!cursor) return undefined;
-    try {
-      const json = Buffer.from(cursor, 'base64url').toString('utf8');
-      const parsed = JSON.parse(json) as { updatedAt?: unknown; id?: unknown };
-      if (typeof parsed?.updatedAt === 'string' && typeof parsed?.id === 'string') {
-        return { updatedAt: parsed.updatedAt, id: parsed.id };
-      }
-    } catch {
-      // Ignore invalid cursor
-    }
-    return undefined;
-  }
-
   async createProject(userId: string, input: CreateProjectInput): Promise<ProjectWithRoleRow> {
     return this.repository.createProjectWithMember({
       name: input.name,
@@ -55,11 +41,10 @@ export class ProjectsService {
   }
 
   async listProjects(userId: string, limit = 20, cursor?: string): Promise<ProjectListResult> {
-    const decodedCursor = this.decodeCursor(cursor);
     const { rows, hasMore, nextCursor } = await this.repository.listUserProjects(
       userId,
       limit,
-      decodedCursor,
+      cursor,
     );
     return {
       data: rows,
