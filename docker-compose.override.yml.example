@@ -1,0 +1,11 @@
+# Personal tweaks to the compose stack. Copy to docker-compose.override.yml (gitignored); compose
+# merges it automatically. Examples:
+
+services:
+  api:
+    environment:
+      LOG_LEVEL: info
+  # Expose PostgreSQL on a different host port:
+  # db:
+  #   ports: !override
+  #     - '15432:5432'
