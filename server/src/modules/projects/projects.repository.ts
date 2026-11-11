@@ -51,7 +51,7 @@ export interface ProjectMemberDetailRow {
 export interface ProjectsRepository {
   createProjectWithMember(data: {
     name: string;
-    description?: string | undefined;
+    description?: string | null | undefined;
     ownerId: string;
   }): Promise<ProjectWithRoleRow>;
   listUserProjects(
@@ -85,7 +85,7 @@ export class PostgresProjectsRepository implements ProjectsRepository {
     ownerId,
   }: {
     name: string;
-    description?: string | undefined;
+    description?: string | null | undefined;
     ownerId: string;
   }): Promise<ProjectWithRoleRow> {
     return withTransaction(async (client) => {

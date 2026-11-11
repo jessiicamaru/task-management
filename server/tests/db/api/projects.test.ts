@@ -32,6 +32,19 @@ describe('projects', () => {
     expect(res.headers.location).toBe(`/api/v1/projects/${res.body.project.id}`);
   });
 
+  it('accepts a null description on create, as on update (what the web client sends)', async () => {
+    const alice = await registerUser(app);
+
+    const res = expectStatus(
+      await authedRequest(app, alice)
+        .post('/api/v1/projects')
+        .send({ name: 'No description', description: null }),
+      201,
+    );
+
+    expect(res.body.project.description).toBeNull();
+  });
+
   it("never lists another user's project", async () => {
     const [alice, bob] = await Promise.all([registerUser(app), registerUser(app)]);
     const mine = await makeProject(app, alice);
