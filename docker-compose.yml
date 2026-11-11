@@ -48,6 +48,9 @@ services:
       # The browser's origin, not a container name: the web app is opened at localhost:5173.
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
       LOG_LEVEL: ${LOG_LEVEL:-debug}
+      # The default 100 requests/minute/IP; Playwright (web/e2e) raises it, since one browser makes
+      # every request of a whole journey from one address.
+      RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-100}
       RUN_MIGRATIONS: ${RUN_MIGRATIONS:-true}
       # Bind-mounted file events are often not delivered on Windows/WSL and macOS; tsx watch then
       # never restarts. CHOKIDAR_USEPOLLING=true in .env switches it to polling (costs CPU).

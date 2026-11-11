@@ -12,7 +12,7 @@ import tseslint from 'typescript-eslint';
 // Mirrors server/eslint.config.js where the rules apply to a browser app, plus React's.
 export default tseslint.config(
   {
-    ignores: ['node_modules/', 'dist/', 'coverage/'],
+    ignores: ['node_modules/', 'dist/', 'coverage/', 'test-results/', 'playwright-report/'],
   },
   js.configs.recommended,
   {
@@ -62,7 +62,7 @@ export default tseslint.config(
     ...jsxA11y.flatConfigs.recommended,
   },
   {
-    files: ['vite.config.ts', 'eslint.config.js'],
+    files: ['vite.config.ts', 'eslint.config.js', 'playwright.config.ts', 'e2e/**'],
     languageOptions: { globals: globals.node },
   },
   {

@@ -11,6 +11,9 @@ node_modules/
 
 # build / test output
 coverage/
+# Playwright (web/e2e): traces, screenshots and videos of failed runs
+test-results/
+playwright-report/
 dist/
 build/
 *.tsbuildinfo

@@ -1,5 +1,11 @@
 import '@testing-library/jest-dom/vitest';
+import { configure } from '@testing-library/react';
 import { vi } from 'vitest';
+
+// findBy*/waitFor give up after 1 s by default. With every test file rendering in parallel, a
+// route that lazy-loads and fetches can take longer on a busy machine or CI runner, and the test
+// fails for no reason in the code. A real hang still fails, just later.
+configure({ asyncUtilTimeout: 5000 });
 
 if (!import.meta.env.VITE_API_URL) {
   Object.defineProperty(import.meta.env, 'VITE_API_URL', {
