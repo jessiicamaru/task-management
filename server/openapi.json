@@ -1441,7 +1441,10 @@
                     "maxLength": 100
                   },
                   "description": {
-                    "type": "string",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
                     "maxLength": 1000
                   }
                 },

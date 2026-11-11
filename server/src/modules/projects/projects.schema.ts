@@ -10,10 +10,12 @@ export const createProjectSchema = z
       .trim()
       .min(1, 'Project name is required')
       .max(100, 'Project name must be at most 100 characters'),
+    // Nullable as on update: the client sends null for "no description" (#26).
     description: z
       .string()
       .trim()
       .max(1000, 'Description must be at most 1000 characters')
+      .nullable()
       .optional(),
   })
   .strict();
