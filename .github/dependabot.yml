@@ -1,0 +1,62 @@
+# Dependency updates (#44): weekly, grouped so the repository does not drown. Minor and patch
+# updates arrive as one PR per package; a major gets its own PR, because it needs reading.
+# Nothing auto-merges: a compromised release would otherwise merge itself.
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: /server
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    labels: ['type: chore', 'area: api']
+    commit-message:
+      prefix: chore
+      prefix-development: chore
+      include: scope
+    groups:
+      server-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    labels: ['type: chore', 'area: web']
+    commit-message:
+      prefix: chore
+      prefix-development: chore
+      include: scope
+    groups:
+      web-minor-and-patch:
+        update-types: [minor, patch]
+
+  # Keeps the digest-pinned base images current (#37): NODE_IMAGE and ALPINE_IMAGE in
+  # server/Dockerfile, and the web image.
+  - package-ecosystem: docker
+    directories: [/server, /web]
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    labels: ['type: chore', 'area: docker']
+    commit-message:
+      prefix: chore
+      include: scope
+
+  # Pinned action versions go stale silently.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    labels: ['type: chore', 'area: ci']
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ['*']

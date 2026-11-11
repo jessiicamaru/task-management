@@ -1,0 +1,9 @@
+# Image findings accepted on purpose (#44), read by the Trivy steps in .github/workflows/ci.yml.
+# Only fixable HIGH/CRITICAL findings fail CI (--ignore-unfixed), so an entry here is for a fix that
+# exists but cannot be taken yet. One CVE per line, with a comment above it:
+#
+#   # <package>: <why it does not apply or cannot be fixed yet>. Added 2026-11-11 by @someone.
+#   # Review by 2027-02-11.
+#   CVE-2026-00000
+#
+# npm advisories are accepted in .github/audit-allowlist.json instead.

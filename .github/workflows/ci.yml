@@ -108,6 +108,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+      security-events: write # Trivy findings into the Security tab
     # A fresh database for the image, not the test job's.
     services:
       postgres:
@@ -145,14 +146,75 @@ jobs:
       - name: Smoke test the image
         run: sh scripts/ci/smoke-test-image.sh task-management:ci "${{ github.sha }}"
 
-  # Publish to GHCR (#43): only from main or a v* tag, and only after `test` and `docker` passed on
-  # the same commit, so nothing publishes from a commit whose tests failed. A PR publishes nothing.
+      # Image vulnerabilities (#44), with Trivy's own pinned image rather than a third-party action.
+      # Fixed HIGH/CRITICAL findings fail the job; unfixable ones are reported but cannot be acted
+      # on, and a gate that blocks on them gets switched off. Accepted findings: .trivyignore.
+      - name: Scan the image (SARIF for the Security tab)
+        if: always()
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/work" -w /work             aquasec/trivy:0.58.1 image --quiet --severity HIGH,CRITICAL --ignore-unfixed             --ignorefile .trivyignore --format sarif --output trivy.sarif task-management:ci
+
+      - name: Upload the scan to the Security tab
+        if: always() && hashFiles('trivy.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy.sarif
+          category: trivy-image
+
+      - name: Fail on fixable HIGH/CRITICAL findings
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/work" -w /work             aquasec/trivy:0.58.1 image --quiet --severity HIGH,CRITICAL --ignore-unfixed             --ignorefile .trivyignore --exit-code 1 task-management:ci
+
+  # Known-vulnerable dependencies (#44): high or critical advisories fail, unless accepted in
+  # .github/audit-allowlist.json with a reason and an expiry. Reads the lockfile; no install.
+  audit:
+    name: audit (${{ matrix.package }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [server, web]
+    defaults:
+      run:
+        working-directory: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: server/.nvmrc
+      - name: npm audit (high and critical)
+        run: node ../scripts/ci/npm-audit.mjs
+
+  # Secrets in the commits being added (#44): gitleaks' default rules plus database URLs with a
+  # password (.gitleaks.toml). Only the new commits: history is what GitHub's own secret scanning
+  # covers, and a finding there is rotated, not rewritten.
+  secrets:
+    name: secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        env:
+          RANGE: >-
+            ${{ github.event_name == 'pull_request'
+                && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha)
+                || format('{0}..{1}', github.event.before, github.sha) }}
+        run: |
+          git config --global --add safe.directory '*'
+          docker run --rm -v "$PWD:/repo" -w /repo zricethezav/gitleaks:v8.21.2             git . --config .gitleaks.toml --log-opts="$RANGE" --redact --no-banner --verbose
+
+  # Publish to GHCR (#43): only from main or a v* tag, and only after every gate passed on the same
+  # commit, so nothing publishes from a commit whose tests failed. A PR publishes nothing.
   publish:
     name: publish
     if: >-
       github.event_name == 'push' &&
       (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    needs: [test, docker]
+    needs: [test, docker, audit, secrets]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
