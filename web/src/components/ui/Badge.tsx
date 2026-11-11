@@ -22,7 +22,8 @@ export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
 export function Badge({ variant = 'default', className, children, ...props }: BadgeProps) {
   const variants: Record<BadgeVariant, string> = {
     default: 'bg-accent text-accent-fg',
-    secondary: 'bg-surface-muted text-fg-muted',
+    // text-fg, not text-fg-muted: muted grey on surface-muted is 4.3:1, under WCAG AA for small text.
+    secondary: 'bg-surface-muted text-fg',
     outline: 'border border-border text-fg',
     danger: 'bg-danger-muted text-danger font-medium',
     warning: 'bg-warning-muted text-warning-fg font-medium',
