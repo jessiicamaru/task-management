@@ -25,14 +25,63 @@ npm run build          # tsc -b, then vite build → dist/
 | `npm run build` | `tsc -b && vite build` — Vite does not type-check, so `tsc` runs first and fails the build |
 | `npm run typecheck` | `tsc -b` over the app and the Vite config |
 | `npm run lint` | ESLint 9 with type-aware `typescript-eslint`, `react-hooks`, `jsx-a11y` |
-| `npm test` | Vitest + Testing Library (jsdom) |
-| `npm run test:e2e` | Playwright — runnable once the E2E harness lands (M7) |
+| `npm test` | Vitest + Testing Library (jsdom), MSW for the API |
+| `npm run test:coverage` | The same, with coverage; fails below the thresholds (see Tests) |
+| `npm run test:e2e` | Playwright against the compose stack (see Tests) |
 
 TypeScript runs under the same strict flags as the server. Imports use the `@/` alias for `src/`
 (configured in both `tsconfig.app.json` and `vite.config.ts`). Tailwind v4 reads its tokens from
 [`src/styles/tokens.css`](src/styles/tokens.css); dark mode follows a `dark` class on `<html>`.
 Commit hooks (installed by `npm ci` in `server/`) lint and format staged `web/` files once this
 app's dependencies are installed.
+
+## Tests
+
+**Component and unit tests** (`npm test`) run in jsdom. New tests mock the API with
+[MSW](https://mswjs.io), which intercepts at the network layer, so the real API client runs
+(headers, the silent refresh, error parsing). Call `setupMswServer()` at the top of the file, then
+`server.use(...)` per test. Fixtures in `src/test/msw/fixtures.ts` are typed against
+`src/lib/api-types.ts`, so a contract change is one edit and the compiler finds every fixture it
+breaks. `src/test/api-mock.ts` (a `fetch` spy) still backs the older screen tests.
+
+The tests worth knowing about:
+
+- `features/auth/refresh-dedupe.test.tsx`: three concurrent `401 token_expired` produce exactly one
+  `POST /auth/refresh`. Without that guard, the second refresh replays a rotated token and the
+  server ends every session the user has.
+- `features/projects/member-table-gating.test.tsx`: the project page rendered as each of the four
+  roles. The expectations are written out, not computed with `can()`.
+- `features/auth/auth-errors.test.tsx`: each error status from #54 on the login and register forms.
+
+**Coverage** (`npm run test:coverage`) is set higher where the client keeps logic that breaks
+invisibly:
+
+| Scope | Lines | Branches |
+| --- | --- | --- |
+| `src/lib/**` | 85 | 70 |
+| `src/features/auth/**` | 85 | 65 |
+| everything | 70 | 60 |
+
+When the gate blocks a legitimate change, lower the number in the same PR and say why.
+
+**End to end** (`npm run test:e2e`, Playwright, Chromium) runs against the real stack:
+
+```bash
+RATE_LIMIT_MAX=10000 docker compose up -d   # repository root; one browser exceeds 100 req/min
+npx playwright install chromium             # once
+npm run test:e2e                            # web/
+```
+
+- `e2e/journey.spec.ts`: register → log in → create a project → invite a member → create a task →
+  move it → comment → sign out.
+- `e2e/viewer.spec.ts`: a viewer sees no write actions, and the server answers 403 when they are
+  forced.
+- Both scan the login screen, the board and the task drawer with axe, failing on serious or
+  critical violations.
+
+Each test registers its own users, so runs can repeat and run in parallel. A failure keeps a trace,
+a screenshot and a video in `test-results/` (`npx playwright show-trace <path>`). On Windows or
+macOS, start the stack with `CHOKIDAR_USEPOLLING=true` too, or the containers will not see edits.
 
 ## Layout
 

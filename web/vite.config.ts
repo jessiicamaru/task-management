@@ -43,6 +43,40 @@ export default defineConfig(({ mode }) => {
     test: {
       environment: 'jsdom',
       globals: true,
+      // Every file renders in parallel in jsdom; a screen test that opens several menus can take a
+      // few seconds on a loaded machine. Above the 5 s Testing Library wait (src/test/setup.ts),
+      // so a missing element reports as "unable to find", not as a bare timeout.
+      testTimeout: 15_000,
+      // `npm run test:coverage` (#63, mirroring the server's #36): higher where the client keeps its
+      // invisible-until-broken logic — the API client and refresh (lib/), the session (auth/) —
+      // lower elsewhere. Screens are also covered end to end by Playwright (e2e/), which unit
+      // coverage does not see. When the gate blocks a legitimate change, lower the number in the
+      // same PR and say why.
+      coverage: {
+        provider: 'v8',
+        include: ['src/**/*.{ts,tsx}'],
+        exclude: [
+          'src/**/*.test.{ts,tsx}',
+          'src/test/**',
+          'src/vite-env.d.ts',
+          // The entry point: mounts <App /> into #root.
+          'src/main.tsx',
+          // The /dev/ui gallery: every design-system state laid out for a visual check, no logic.
+          'src/app/routes/DevUi.tsx',
+          // The fault injector's panel, rendered only under import.meta.env.DEV (App.tsx).
+          'src/app/FaultInjectorPanel.tsx',
+        ],
+        reporter: ['text', 'text-summary', 'lcov', 'html', 'json-summary'],
+        reportsDirectory: 'coverage',
+        thresholds: {
+          lines: 70,
+          branches: 60,
+          'src/lib/**': { lines: 85, branches: 70 },
+          // Branches below lib/: what is left uncovered is the storage try/catch and the missing
+          // BroadcastChannel fallbacks, not worth a fake failing localStorage to reach.
+          'src/features/auth/**': { lines: 85, branches: 65 },
+        },
+      },
       setupFiles: ['./src/test/setup.ts'],
       env: { VITE_API_URL: 'http://localhost:3000' },
     },
