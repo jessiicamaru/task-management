@@ -6,11 +6,14 @@ on:
   pull_request:
   push:
     branches: [main]
+    # A version tag publishes :v<semver> as well (#43).
+    tags: ['v*']
 
-# A second push to the same branch cancels the run in flight instead of queueing behind it.
+# On a pull request a second push cancels the run in flight instead of queueing behind it. On
+# main nothing is cancelled: every merge must reach `publish`, in order.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # The default token is broadly scoped; each job adds only what it needs.
 permissions:
@@ -141,3 +144,114 @@ jobs:
       # exit on docker stop. Prints the container logs when anything fails.
       - name: Smoke test the image
         run: sh scripts/ci/smoke-test-image.sh task-management:ci "${{ github.sha }}"
+
+  # Publish to GHCR (#43): only from main or a v* tag, and only after `test` and `docker` passed on
+  # the same commit, so nothing publishes from a commit whose tests failed. A PR publishes nothing.
+  publish:
+    name: publish
+    if: >-
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    needs: [test, docker]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    # Two merges in quick succession publish one after the other, so `latest` is never set by the
+    # older commit after the newer one.
+    concurrency:
+      group: publish-main
+      cancel-in-progress: false
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: taskdb_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=5s --health-timeout=5s --health-retries=10
+    outputs:
+      image: ${{ steps.ref.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      # The built-in token: no personal access token to leak or rotate.
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # :sha-<short> is immutable and is the only tag a deploy or a rollback should reference.
+      # :latest (main only) is for humans. :v1.2.3 on a version tag. The OCI labels make the
+      # package page link to this repository (source) and name the commit (revision).
+      - name: Tags and labels
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=sha,prefix=sha-,format=short
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            type=semver,pattern=v{{version}}
+
+      # The same Dockerfile, target and cache as `docker`, so main reuses the PR's layers.
+      # amd64 only: Render runs amd64, and a second architecture would double the build.
+      # No provenance attestation: it adds an untagged manifest per push to the package.
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: server/Dockerfile
+          target: runtime
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: GIT_SHA=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Image reference
+        id: ref
+        run: |
+          short=$(printf '%s' "$GITHUB_SHA" | cut -c1-7)
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}:sha-${short}" >> "$GITHUB_OUTPUT"
+
+      # Pulled back from the registry and run: the published bytes work, not just the local build.
+      - name: Pull and smoke test the published image
+        run: |
+          docker pull "${{ steps.ref.outputs.image }}"
+          sh scripts/ci/smoke-test-image.sh "${{ steps.ref.outputs.image }}" "${{ github.sha }}"
+
+  # GHCR keeps every version. Keep the 30 most recent images and remove untagged leftovers, so a
+  # rollback target is always there and the package page stays usable. `latest` and the newest
+  # :sha- tag are by definition among the 30. A failure here never blocks a publish.
+  prune:
+    name: prune images
+    needs: [publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      packages: write
+    steps:
+      - name: Delete untagged versions
+        uses: actions/delete-package-versions@v5
+        with:
+          package-name: ${{ github.event.repository.name }}
+          package-type: container
+          min-versions-to-keep: 0
+          delete-only-untagged-versions: 'true'
+
+      - name: Keep the 30 most recent images
+        uses: actions/delete-package-versions@v5
+        with:
+          package-name: ${{ github.event.repository.name }}
+          package-type: container
+          min-versions-to-keep: 30

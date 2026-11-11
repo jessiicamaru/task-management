@@ -35,6 +35,32 @@ docker build -f server/Dockerfile -t task-management --build-arg GIT_SHA=$(git r
 - The native `@node-rs/argon2` module ships a prebuilt musl binary, so Alpine works; it is
   checked by hashing and verifying a password inside the built image.
 
+## Published images (GHCR)
+
+Every push to `main` that passes `ci / test` and `ci / docker` publishes the runtime image (#43):
+
+| Tag | When | Use it for |
+| --- | --- | --- |
+| `ghcr.io/jessiicamaru/task-management:sha-<7 chars>` | every publish | deploys and rollbacks; it never moves |
+| `:latest` | main | a human pulling "the current one"; never for a deploy (a rollback to `latest` is not a rollback) |
+| `:v1.2.3` | a `v1.2.3` git tag | releases |
+
+The image carries OCI labels: `source` links the package page to the repository, and `revision` names
+the commit. After pushing, the job pulls the image back from the registry and runs the same smoke test
+as pull requests, so the published bytes are known to start.
+
+- **Deploys run this image.** Render deploys a published `sha-` tag rather than building the
+  Dockerfile itself, so CI and production run identical bytes and a rollback means pointing at an
+  earlier tag. #45 and #46 follow this.
+- **Visibility.** The repository is public. If the package page shows the package as private after
+  its first publish, make it public (package settings → Change visibility). Otherwise Render needs
+  registry credentials: a token with `read:packages`, entered as Render's registry credential.
+- **Retention.** The `prune images` job keeps the 30 most recent versions and deletes untagged ones.
+  A `v` release older than the 30 most recent images is pruned too; re-tag it if it must stay.
+- **Data is not rolled back with the image.** Migrations only move forward. Keep each migration
+  compatible with the previous image (expand, then contract in a later deploy), so a rollback never
+  meets a schema it cannot read.
+
 ## What reaches the image
 
 The build context is filtered by `server/Dockerfile.dockerignore`, an **allowlist**: everything is
