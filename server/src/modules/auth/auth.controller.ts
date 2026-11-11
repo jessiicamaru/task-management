@@ -64,14 +64,8 @@ export class AuthController {
 
   me = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const userId = req.user?.id;
-      if (!userId) {
-        res
-          .status(401)
-          .json({ error: { code: 'unauthorized', message: 'Authentication required' } });
-        return;
-      }
-      const user = await this.service.getMe(userId);
+      // authenticate runs first on this route and either sets req.user or answers 401 itself.
+      const user = await this.service.getMe(req.user!.id);
       res.status(200).json({
         user: {
           id: user.id,
