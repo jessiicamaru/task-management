@@ -262,8 +262,10 @@ export function toFormErrors<TFieldValues extends FieldValues>(
   }
 
   for (const detail of error.details) {
-    if (detail.path) {
-      setError(detail.path as Path<TFieldValues>, {
+    // The API names the request part (#25): `body.password`. A form field is the part after `body.`.
+    const field = detail.path?.replace(/^body\./, '');
+    if (field) {
+      setError(field as Path<TFieldValues>, {
         type: 'server',
         message: detail.message,
       });
