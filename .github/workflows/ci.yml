@@ -48,11 +48,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # One Node version: the one the Dockerfile ships (.nvmrc). A matrix would test versions
-      # that never run in production.
+      # One Node version: the one the Dockerfile ships (server/.nvmrc). A matrix would test
+      # versions that never run in production. (`defaults.run` does not apply to `uses:` steps,
+      # hence the full path.)
       - uses: actions/setup-node@v4
         with:
-          node-version-file: .nvmrc
+          node-version-file: server/.nvmrc
           cache: npm
           cache-dependency-path: server/package-lock.json
 
@@ -85,8 +86,12 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+      # Only when the tests produced a report: after an earlier failure there is nothing to
+      # summarise, and a second error would only bury the first.
       - name: Coverage summary on the pull request
-        if: always() && github.event_name == 'pull_request'
+        if: >-
+          always() && github.event_name == 'pull_request' &&
+          hashFiles('server/coverage/coverage-summary.json') != ''
         uses: davelosert/vitest-coverage-report-action@v2
         with:
           name: server
