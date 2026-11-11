@@ -37,7 +37,7 @@ export default defineConfig({
         // Type declarations only.
         'src/types/**',
       ],
-      reporter: ['text', 'text-summary', 'lcov', 'html', 'json-summary'],
+      reporter: ['text', 'text-summary', 'lcov', 'html', 'json-summary', 'json'],
       reportsDirectory: 'coverage',
       // Differentiated rather than flat: a uniform 80% invites tests written to raise a number.
       // A file matching a scope must meet that scope; every file counts toward the global floor.
