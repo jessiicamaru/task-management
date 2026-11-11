@@ -13,23 +13,13 @@ export interface AccessTokenPayload {
   jti: string;
 }
 
+const TTL_UNIT_SECONDS: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86400 };
+
+/** `45s`, `15m`, `2h`, `7d` → seconds; anything else falls back to 15 minutes. */
 export function parseTtlToSeconds(ttl: string): number {
-  const match = ttl.match(/^(\d+)([smhd])$/);
-  if (!match) return 900; // default 15 minutes
-  const value = parseInt(match[1] ?? '900', 10);
-  const unit = match[2];
-  switch (unit) {
-    case 's':
-      return value;
-    case 'm':
-      return value * 60;
-    case 'h':
-      return value * 3600;
-    case 'd':
-      return value * 86400;
-    default:
-      return 900;
-  }
+  const match = /^(\d+)([smhd])$/.exec(ttl);
+  if (!match) return 900;
+  return Number(match[1]) * TTL_UNIT_SECONDS[match[2]!]!;
 }
 
 export function signAccessToken(

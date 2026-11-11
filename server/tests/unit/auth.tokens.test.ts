@@ -6,6 +6,7 @@ import {
   hashToken,
   JWT_AUDIENCE,
   JWT_ISSUER,
+  parseTtlToSeconds,
   signAccessToken,
   verifyAccessToken,
 } from '../../src/modules/auth/tokens.js';
@@ -70,6 +71,21 @@ describe('Auth Tokens', () => {
       expect(rawToken).toHaveLength(43); // 32 bytes base64url is 43 chars
       expect(tokenHash).toBe(hashToken(rawToken));
       expect(tokenHash).toHaveLength(64); // SHA-256 hex is 64 chars
+    });
+  });
+
+  describe('parseTtlToSeconds', () => {
+    it.each([
+      ['45s', 45],
+      ['15m', 900],
+      ['2h', 7200],
+      ['7d', 604800],
+    ])('reads %s as %i seconds', (ttl, seconds) => {
+      expect(parseTtlToSeconds(ttl)).toBe(seconds);
+    });
+
+    it.each(['', '15', 'm', '1w', '-5m', '1.5h'])('falls back to 15 minutes for %j', (ttl) => {
+      expect(parseTtlToSeconds(ttl)).toBe(900);
     });
   });
 });
