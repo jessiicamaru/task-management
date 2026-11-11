@@ -1,0 +1,4 @@
+{
+  "$comment": "High/critical npm advisories accepted on purpose (#44), read by scripts/ci/npm-audit.mjs. Each entry: id (the GHSA id), package, reason, added (date), expires (date; an expired entry fails the job until someone reviews it). Changing this file needs a reviewer who reads the reason. Image findings are accepted in .trivyignore instead.",
+  "advisories": []
+}

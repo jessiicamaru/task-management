@@ -1,0 +1,29 @@
+# Secret scanning for pull requests (#44): gitleaks' default rules (cloud keys, tokens, private keys)
+# plus one for database URLs carrying a password. Run by the `secrets` job in ci.yml.
+#
+# Locally:  docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.21.2 dir /repo --config /repo/.gitleaks.toml
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "postgres-url-with-password"
+description = "A PostgreSQL connection URL with a password in it"
+regex = '''postgres(?:ql)?://[^:/\s'"@]+:([^@/\s'"]+)@([a-zA-Z0-9.\-]+)'''
+secretGroup = 1
+keywords = ["postgres://", "postgresql://"]
+
+  # Throwaway credentials on hosts that exist only on a laptop, in compose or in a CI service
+  # container. A real database host never matches these.
+  [[rules.allowlists]]
+  description = "local and CI throwaway databases"
+  regexTarget = "match"
+  regexes = [
+    '''@(localhost|127\.0\.0\.1|db|postgres)([:/'"\s]|$)''',
+    '''://[^:]+:\$\{[A-Za-z_:\-]+\}@''',
+  ]
+
+  # The redaction tests need URLs that look real, to prove the password never reaches a log.
+  [[rules.allowlists]]
+  description = "server test fixtures"
+  paths = ['''^server/tests/''']

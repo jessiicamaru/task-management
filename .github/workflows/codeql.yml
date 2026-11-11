@@ -1,0 +1,45 @@
+# Static analysis for injection, path traversal and similar bugs (#44). Free for a public
+# repository; findings appear in the Security tab. On pull requests to main, pushes to main, and
+# weekly, so a new query catches old code too.
+name: codeql
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 4 * * 1'
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: analyze
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+
+      # TypeScript is analysed from source; no build step is needed.
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: javascript-typescript
+          queries: security-extended
+          config: |
+            paths-ignore:
+              - '**/node_modules'
+              - '**/dist'
+              - '**/coverage'
+
+      - uses: github/codeql-action/analyze@v3
+        with:
+          category: javascript-typescript
