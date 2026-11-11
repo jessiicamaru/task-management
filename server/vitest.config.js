@@ -16,6 +16,41 @@ export default defineConfig({
     // other suites run in parallel can exceed Vitest's 5 s default.
     testTimeout: 20_000,
     globals: false,
+    // `npm run test:coverage` (#36). Both projects run, so the db suites count too: they are what
+    // reaches the repositories. The gate exists to make "no test" a visible decision, not to chase
+    // a number — when it blocks a legitimate change, lower the threshold in the same PR and say why.
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.ts'],
+      exclude: [
+        // Development data; run by hand (`npm run seed`), never in production.
+        'src/db/seed.ts',
+        // One-shot CLI scripts (`npm run db:cleanup`, `npm run migrate:status`): top-level await
+        // that runs on import, so there is nothing to call from a test.
+        'src/db/cleanup.ts',
+        'src/db/migration-status.ts',
+        // The process entry point: listens on a port and installs process-wide handlers. Exercised
+        // by the suites that spawn a real server (boot, crash, SIGTERM), which run in a child
+        // process that coverage cannot see.
+        'src/server.ts',
+        'src/process-handlers.ts',
+        // Type declarations only.
+        'src/types/**',
+      ],
+      reporter: ['text', 'text-summary', 'lcov', 'html', 'json-summary'],
+      reportsDirectory: 'coverage',
+      // Differentiated rather than flat: a uniform 80% invites tests written to raise a number.
+      // A file matching a scope must meet that scope; every file counts toward the global floor.
+      thresholds: {
+        lines: 75,
+        branches: 65,
+        // Security-critical: the uncovered branch in an authorization check is the dangerous one.
+        'src/modules/auth/**': { lines: 90, branches: 85 },
+        // Every request passes through these.
+        'src/middlewares/**': { lines: 90, branches: 85 },
+        'src/modules/**': { lines: 80, branches: 70 },
+      },
+    },
     projects: [
       {
         // No database: unit tests and HTTP tests against injected fakes. Fast, run anywhere.

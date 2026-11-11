@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { query } from '../../../src/db/pool.js';
 import { testApp } from '../../helpers/app.js';
 import { DEFAULT_PASSWORD, uniqueEmail } from '../../helpers/auth.js';
-import { expectStatus } from '../../helpers/http.js';
+import { withFailingWrite } from '../../helpers/db.js';
+import { expectError, expectStatus } from '../../helpers/http.js';
 
 const app = testApp();
 const register = (body: Record<string, unknown>) =>
@@ -65,5 +66,17 @@ describe('POST /auth/register', () => {
     expect(res.body.error.details).toContainEqual(
       expect.objectContaining({ path: 'body.password' }),
     );
+  });
+
+  it('answers a database failure with 500, not a misleading 409', async () => {
+    const email = uniqueEmail('dbfail');
+
+    await withFailingWrite('users', 'INSERT', `NEW.email = '${email}'`, async () => {
+      expectError(
+        await register({ email, password: DEFAULT_PASSWORD, name: 'Ada' }),
+        500,
+        'internal_error',
+      );
+    });
   });
 });

@@ -52,7 +52,10 @@ describe('GET /healthz', () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ status: 'ok', uptime: expect.any(Number), version });
     expect(checkDatabase).not.toHaveBeenCalled();
-    expect(elapsed).toBeLessThan(50);
+    // A coarse bound: the mock above is what proves the database is not touched. 250 ms leaves room
+    // for coverage instrumentation (#36) and a loaded CI runner while still catching a probe that
+    // waits on something.
+    expect(elapsed).toBeLessThan(250);
   });
 
   it('reports the short commit when the build set GIT_SHA', async () => {
