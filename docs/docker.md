@@ -13,7 +13,8 @@ docker build -f server/Dockerfile -t task-management --build-arg GIT_SHA=$(git r
 | `deps` | `npm ci --omit=dev` — production dependencies only |
 | `build` | full `npm ci`, then `tsc` to `dist/` |
 | `dev` | full dependencies for the compose stack, sources bind-mounted |
-| `runtime` | `node_modules` from `deps` + `dist/` from `build` + `migrations/`, as user `node`, under `tini` |
+| `node` | the official Node image, only so `runtime` can copy its binary |
+| `runtime` | plain Alpine + the `node` binary + `node_modules` from `deps` + `dist/` + `migrations/`, as user `node`, under `tini` |
 
 - **Non-root**: the runtime runs as `node` (uid 1000).
 - **`tini` as PID 1** forwards SIGTERM to Node and reaps zombies; `docker stop` drains in-flight
@@ -22,7 +23,14 @@ docker build -f server/Dockerfile -t task-management --build-arg GIT_SHA=$(git r
   rebuilds in seconds without reinstalling.
 - **`GIT_SHA`** build argument → `/healthz` reports `version: 0.1.0+<sha>`.
 - **`HEALTHCHECK`** polls `/healthz` for `docker run` and compose; Render uses its own check.
-- **Base image** pinned to a patch version and digest; Dependabot (#44) bumps it.
+- **Base images** pinned to a patch version and digest; Dependabot (#44) bumps them. The runtime is
+  plain Alpine (the release the Node image is built on) with only the `node` binary copied in: npm,
+  corepack and yarn (~25 MB) are never used at runtime, and removing them in a later layer would not
+  shrink the image. That keeps it under the 200 MB budget (#37): about 184 MB of layers. Bump
+  `NODE_IMAGE` and `ALPINE_IMAGE` together.
+- **CI** (#42) builds this image on every pull request and runs `scripts/ci/smoke-test-image.sh`
+  against a fresh PostgreSQL: non-root, size, `/healthz` with the commit, `/readyz`, migrations,
+  register + login, and exit 0 on `docker stop`. The script runs locally too; see its header.
 - Lint and tests are **not** run in the image build; CI (#41) runs them on every pull request.
 - The native `@node-rs/argon2` module ships a prebuilt musl binary, so Alpine works; it is
   checked by hashing and verifying a password inside the built image.
