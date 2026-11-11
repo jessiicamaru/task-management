@@ -38,4 +38,13 @@ describe('password hashing', () => {
   it('provides a policy-strength dummy verification path', async () => {
     await expect(dummyVerify('any-password')).resolves.toBeUndefined();
   });
+
+  // An unknown email with an empty or overlong password must still cost one verification and
+  // never throw: a throw would answer 500 and tell the caller the account does not exist.
+  it.each(['', 'x'.repeat(129)])(
+    'runs the dummy verification for a password of length %#',
+    async (plain) => {
+      await expect(dummyVerify(plain)).resolves.toBeUndefined();
+    },
+  );
 });

@@ -160,6 +160,7 @@ CI, the Dockerfile and Render call these by name — rename one only together wi
 | `npm run format` / `npm run format:check` | Prettier (`.prettierrc`); CI runs the check |
 | `npm test` / `npm run test:watch` | Vitest + Supertest, both projects (see Tests) |
 | `npm run test:unit` / `npm run test:integration` | no-database tests / real-PostgreSQL tests |
+| `npm run test:coverage` | Both projects with coverage; fails below the thresholds (see Coverage) |
 | `npm run migrate:up` / `migrate:down` / `migrate:create` / `migrate:status` | Apply, reverse, create and inspect migrations (needs `DATABASE_URL`) |
 | `npm run seed` | Idempotent demo users, projects, comments and 20 tasks; pass `-- --tasks 50000` for index testing |
 | `npm run db:cleanup` | Delete refresh-token records expired for more than 30 days |
@@ -190,6 +191,28 @@ Two Vitest projects:
   `registerUser()` / `loginAs()` / `authedRequest()`, `makeProject()` / `makeTask()` /
   `addMember()`, and `expectStatus()`, which fails with the endpoint and the response body rather
   than only "expected 200, got 500".
+
+### Coverage
+
+`npm run test:coverage` runs both projects (the `db` suites are what reach the repositories), prints
+a per-directory table and writes `coverage/` (`lcov.info`, an HTML report, `coverage-summary.json`).
+`coverage/` is git-ignored and never enters the Docker image.
+
+Thresholds live in `vitest.config.js`, set per scope rather than one flat number:
+
+| Scope | Lines | Branches | Why |
+| --- | --- | --- | --- |
+| `src/modules/auth/**` | 90 | 85 | security-critical |
+| `src/middlewares/**` | 90 | 85 | every request passes through |
+| `src/modules/**` | 80 | 70 | |
+| everything | 75 | 65 | floor |
+
+Below a threshold the command exits non-zero and names the scope and the metric. Excluded files
+(seed, one-shot CLI scripts, the process entry point) each carry their reason in the config.
+
+**When the gate blocks a legitimate change**, lower the threshold deliberately in the same PR and
+say why in its description. Do not add a test that asserts nothing to buy the number back: the gate
+exists to make "this has no test" a visible decision, not to be satisfied.
 
 ## Commits
 
