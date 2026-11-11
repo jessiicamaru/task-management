@@ -1,5 +1,5 @@
-# The gate every pull request passes (#41). The check name `ci / test` is referenced by branch
-# protection: rename the job and the protection silently stops applying.
+# The gate every pull request passes (#41, #42). The check names `ci / test` and `ci / docker` are
+# referenced by branch protection: rename a job and the protection silently stops applying.
 name: ci
 
 on:
@@ -97,3 +97,47 @@ jobs:
           name: server
           working-directory: server
           vite-config-path: vitest.config.js
+
+  # The image Render runs (#42): built and started on every pull request, in parallel with `test`.
+  docker:
+    name: docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    # A fresh database for the image, not the test job's.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: taskdb_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=5s --health-timeout=5s --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      # Built, not pushed (publishing from main is #43). The GHA cache makes a source-only change
+      # rebuild only the layers after the dependencies.
+      - name: Build the image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: server/Dockerfile
+          target: runtime
+          push: false
+          load: true
+          tags: task-management:ci
+          build-args: GIT_SHA=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Starts the image against the service container: non-root, size budget (#37), /healthz
+      # with the commit, /readyz database ok, migrations applied, register + login, and a clean
+      # exit on docker stop. Prints the container logs when anything fails.
+      - name: Smoke test the image
+        run: sh scripts/ci/smoke-test-image.sh task-management:ci "${{ github.sha }}"

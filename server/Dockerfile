@@ -9,6 +9,10 @@
 
 # Pinned to a patch version and digest so a build is reproducible; Dependabot (#44) bumps it.
 ARG NODE_IMAGE=node:22.23.4-alpine@sha256:0e1754758c2df4cfa3e68d59e2e1b7374bb7fd9ea6328eaaacf15cc934af8202
+# The runtime stage starts from plain Alpine — the release NODE_IMAGE is built on — and takes only
+# the node binary: npm, corepack and yarn (~25 MB) are never used at runtime, and deleting them in a
+# later layer would not shrink the image. Bump both together.
+ARG ALPINE_IMAGE=alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 
 # ---- deps: production dependencies only ---------------------------------------------------------
 FROM ${NODE_IMAGE} AS deps
@@ -38,12 +42,18 @@ RUN npm ci --ignore-scripts
 EXPOSE 3000
 CMD ["npm", "run", "dev"]
 
+# ---- node: the binary the runtime copies ----------------------------------------------------------
+FROM ${NODE_IMAGE} AS node
+
 # ---- runtime ------------------------------------------------------------------------------------
-FROM ${NODE_IMAGE} AS runtime
+FROM ${ALPINE_IMAGE} AS runtime
 ENV NODE_ENV=production
+# The node binary links libstdc++ and libgcc. tini as PID 1: forwards SIGTERM to Node and reaps
+# zombies (Node as PID 1 does neither by default). The node user matches the official image's
+# (uid/gid 1000), so file ownership is what it was.
+RUN apk add --no-cache libstdc++ libgcc tini   && addgroup -g 1000 node   && adduser -u 1000 -G node -s /bin/sh -D node
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
 WORKDIR /app
-# tini as PID 1: forwards SIGTERM to Node and reaps zombies (Node as PID 1 does neither by default).
-RUN apk add --no-cache tini
 # Dependencies before code: a source-only change reuses this layer instead of reinstalling.
 COPY --from=deps --chown=node:node /app/node_modules ./node_modules
 COPY --chown=node:node server/package.json ./
