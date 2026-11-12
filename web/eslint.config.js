@@ -66,6 +66,11 @@ export default tseslint.config(
     languageOptions: { globals: globals.node },
   },
   {
+    // Node scripts that drive a browser: Playwright callbacks run in the page.
+    files: ['scripts/**'],
+    languageOptions: { globals: { ...globals.node, ...globals.browser } },
+  },
+  {
     files: ['**/*.test.{ts,tsx}', 'src/test/**'],
     languageOptions: { globals: { ...globals.browser, ...globals.vitest } },
   },

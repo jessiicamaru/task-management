@@ -30,6 +30,26 @@ client and a **Node.js + PostgreSQL** API, containerized with **Docker**, gated 
   integration, component and Playwright tests with coverage gates; dependency, image and secret
   scanning; a tested image published to GHCR on every merge.
 
+## Screenshots
+
+The task board, with filters and the four status columns:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/board-dark.png">
+  <img alt="The task board of a seeded project" src="docs/images/board-light.png">
+</picture>
+
+A task opens in a drawer, at its own URL, for editing, assignment and comments:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/task-drawer-dark.png">
+  <img alt="The task drawer over the board" src="docs/images/task-drawer-light.png">
+</picture>
+
+Both themes follow the system setting and can be switched in the header. GitHub shows the pictures
+in the theme you are reading in; all six are in [docs/images/](docs/images/), regenerated with
+`npm run screenshots` in `web/`.
+
 ## Quickstart
 
 Docker is the only requirement.

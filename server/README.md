@@ -4,12 +4,10 @@ TypeScript on Node.js 22 + Express 5 + PostgreSQL 16. This directory is a self-c
 `package.json`, `Dockerfile` and test suite. Nothing outside it imports from it — the frontend talks
 to it over HTTP only.
 
-> **Foundation and data layer complete.** [#1](https://github.com/jessiicamaru/task-management/issues/1)
-> laid out the project, and #10–#17 add the PostgreSQL schema and supporting runtime. Product
-> features arrive milestone by milestone. The
-> milestones are vertical slices, so this application is built alongside [`web/`](../web) rather
-> than ahead of it — M1 boots both, M3 ships sign-in end to end, M5 ships the board. The module
-> files below exist as placeholders until their issue lands.
+The API behind the web app: accounts with rotating refresh tokens, projects with role-based
+membership, tasks with filtering, keyset pagination, status transitions and comments, and an
+OpenAPI 3.1 reference at `/api/v1/docs`. Every endpoint is listed in the
+[root README](../README.md#api); the decisions behind it are in [`docs/adr/`](../docs/adr/README.md).
 
 ## Getting started
 
@@ -126,18 +124,22 @@ server/
     app.ts             # builds the Express app, exported for tests
     config/            # env validation (zod), pino logger
     db/                # pool, transaction helper, seed
-    middlewares/       # authenticate, authorize, validate, errors, rate limiting
+    middlewares/       # authenticate, project role guard, validate, errors, rate limiting
     modules/
-      auth/            # register, login, refresh rotation, logout
-      users/           # profile reads
-      projects/        # projects + membership
-      tasks/           # tasks, status transitions, comments
+      auth/            # register, login, refresh rotation, logout, /auth/me
+      projects/        # projects + membership + ownership transfer
+      tasks/           # tasks, listing, status transitions, assignment
+      comments/        # task comments
       health/          # /healthz, /readyz
+      users/           # empty scaffold: the profile is served by GET /auth/me
+    openapi/           # the OpenAPI document, built from the zod schemas
     utils/
-  migrations/          # node-pg-migrate, every one with a working down
+  migrations/          # node-pg-migrate, append-only, every down exercised in CI
+  scripts/             # openapi:generate, migrate:roundtrip
   tests/
-    unit/
-    integration/
+    unit/              # no database
+    integration/       # HTTP against injected fakes
+    db/                # real PostgreSQL, a schema per file
   Dockerfile
   package.json
   tsconfig.json        # strict type check of src + tests; tsconfig.build.json emits dist/
