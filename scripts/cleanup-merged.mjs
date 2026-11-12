@@ -6,7 +6,7 @@
  *   npm run cleanup                              dry run: what would be removed, and why
  *   npm run cleanup -- --apply                   remove it
  *   npm run cleanup -- --include-agent-worktrees also consider worktrees under .claude/worktrees/
- *   npm run cleanup -- --match '^0[0-2]'         only branches whose name matches the pattern
+ *   npm run cleanup -- --prefix 02                only branches whose name starts with 02
  *
  * "Merged" comes from GitHub, not from git: this repository merges with rebase, which gives every
  * commit a new SHA on main, so `git branch --merged` does not recognise most merged branches. A
@@ -24,8 +24,9 @@ import { resolve } from 'node:path';
 
 const apply = process.argv.includes('--apply');
 const includeAgent = process.argv.includes('--include-agent-worktrees');
-const matchIndex = process.argv.indexOf('--match');
-const match = matchIndex >= 0 ? new RegExp(process.argv[matchIndex + 1] ?? '') : null;
+// A plain prefix, not a pattern: enough to narrow a run, and nothing to compile from an argument.
+const prefixIndex = process.argv.indexOf('--prefix');
+const prefix = prefixIndex >= 0 ? (process.argv[prefixIndex + 1] ?? '') : null;
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const tryGit = (...args) => {
@@ -92,7 +93,7 @@ for (const { name, sha } of branches) {
   const worktree = worktrees.get(name);
   const why = (reason) => keep.push({ name, reason });
 
-  if (name === 'main' || (match && !match.test(name))) continue;
+  if (name === 'main' || (prefix !== null && !name.startsWith(prefix))) continue;
   if (name === current) {
     why('the current branch');
     continue;
