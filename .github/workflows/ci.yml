@@ -99,6 +99,8 @@ jobs:
       HUSKY: '0'
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the migrations check compares with the base branch
 
       # One Node version: the one the Dockerfile ships (server/.nvmrc). A matrix would test
       # versions that never run in production. (`defaults.run` does not apply to `uses:` steps,
@@ -124,6 +126,23 @@ jobs:
       # as fifty failing tests. (The suites migrate a schema per file; this proves the plain path.)
       - name: Migrate
         run: npm run migrate:up
+
+      # #122: shipped migrations are append-only, and new ones sort after them. On pull requests,
+      # against the branch they merge into.
+      - name: Migrations are append-only
+        if: github.event_name == 'pull_request'
+        working-directory: .
+        run: sh scripts/ci/check-migrations.sh "origin/${{ github.base_ref }}"
+
+      # #122: every migration's down restores the schema from before it, one step at a time, on a
+      # database of its own (the step above left taskdb_test migrated).
+      - name: Migration round trip
+        env:
+          PGPASSWORD: postgres
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/roundtrip
+        run: |
+          psql -h localhost -U postgres -d taskdb_test -qc 'CREATE DATABASE roundtrip'
+          npm run migrate:roundtrip
 
       # Both projects, with the thresholds from vitest.config.js (#36): a breach fails the job.
       - name: Test with coverage
