@@ -1,0 +1,80 @@
+name: Bug report
+description: Something behaves wrongly, or says something untrue.
+title: 'fix(<scope>): '
+labels: ['type: fix']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. A bug someone can reproduce gets fixed; one they cannot gets a
+        question back. The request id below is the single most useful thing you can add.
+
+        **Security problems do not go here** — see [SECURITY.md](https://github.com/jessiicamaru/task-management/blob/main/SECURITY.md).
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: From a known starting point, numbered. The exact request, screen or command.
+      placeholder: |
+        1. Sign in as a project viewer
+        2. Open the board of "Apollo"
+        3. Drag a task from To Do to Done
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected
+      description: What should have happened.
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual
+      description: What happened instead. Paste the error message and status code as shown.
+    validations:
+      required: true
+
+  - type: input
+    id: request-id
+    attributes:
+      label: Request id
+      description: |
+        Every API error carries one: in the response body (`error.requestId`), in the
+        `x-request-id` header, and in the web app's error message (a "Copy request ID" button).
+        It is what finds the exact log lines. Write "none" only if no request failed.
+      placeholder: 0d6f1c2e-…
+    validations:
+      required: true
+
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Environment
+      options:
+        - Local (docker compose)
+        - Local (npm run dev)
+        - Render (deployed)
+        - CI
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: '`GET /healthz` reports it, as `0.1.0+<commit>`.'
+    validations:
+      required: false
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Anything else
+      description: Browser, screenshots, how often it happens, what you already tried.
+    validations:
+      required: false
