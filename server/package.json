@@ -26,6 +26,7 @@
     "migrate:down": "node-pg-migrate down",
     "migrate:create": "node-pg-migrate create",
     "migrate:status": "tsx src/db/migration-status.ts",
+    "migrate:roundtrip": "tsx scripts/migration-roundtrip.ts",
     "db:cleanup": "tsx src/db/cleanup.ts",
     "seed": "tsx src/db/seed.ts",
     "prepare": "cd .. && husky server/.husky",

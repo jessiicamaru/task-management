@@ -22,6 +22,26 @@ entrypoint therefore runs `--advisory-lock-mode wait`: the second instance waits
 to apply (verified with two containers, see `docs/docker.md`). A bad migration intentionally blocks
 the boot.
 
+**Migrations are append-only once merged.** `node-pg-migrate` records only a migration's name, so
+editing, renaming or deleting one that has run leaves every database it ran on disagreeing with the
+code, silently. A fix is a new migration. A new migration's timestamp must also be later than every
+one on `main`. CI enforces both on pull requests (`scripts/ci/check-migrations.sh`), with no
+override.
+
+**Every `down` must work.** CI runs `npm run migrate:roundtrip` against an empty database: it
+applies the migrations one at a time, reverts them one at a time, and checks that each `down`
+returns the schema to exactly what it was before that migration, then applies them all again. It
+goes step by step because a forgotten `DROP INDEX` would otherwise be hidden by an older `down`
+dropping the whole table. Run it locally against a scratch database (it refuses one that has
+tables):
+
+```bash
+DATABASE_URL=postgres://postgres:postgres@localhost:5433/scratch npm run migrate:roundtrip
+```
+
+`down` is for development and for this check. To undo a deploy, roll back the image, not the schema
+(`docs/deployment-render.md`).
+
 Use expand/deploy/backfill/contract for schema changes: add compatible columns first, deploy code
 that handles both shapes, backfill, and remove old columns only in a later release. Render can run
 old and new instances together during a rollout.
