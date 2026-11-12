@@ -43,6 +43,9 @@ export default defineConfig(({ mode }) => {
     test: {
       environment: 'jsdom',
       globals: true,
+      // Component tests live in src/. e2e/*.spec.ts are Playwright specs (npm run test:e2e), and
+      // Vitest's default pattern would otherwise pick them up and fail on Playwright's test().
+      include: ['src/**/*.test.{ts,tsx}'],
       // Every file renders in parallel in jsdom; a screen test that opens several menus can take a
       // few seconds on a loaded machine. Above the 5 s Testing Library wait (src/test/setup.ts),
       // so a missing element reports as "unable to find", not as a bare timeout.
