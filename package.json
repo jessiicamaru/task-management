@@ -1,0 +1,13 @@
+{
+  "name": "task-management",
+  "private": true,
+  "description": "Repository-level commands; the applications are server/ and web/, each with its own package.json.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "verify": "node scripts/verify.mjs",
+    "fix": "node scripts/verify.mjs --fix"
+  }
+}
