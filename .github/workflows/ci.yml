@@ -1,5 +1,12 @@
-# The gate every pull request passes (#41, #42). The check names `ci / test` and `ci / docker` are
-# referenced by branch protection: rename a job and the protection silently stops applying.
+# The gate every pull request passes (#41, #42, #44, #64).
+#
+# Two applications share this repository, so `changes` first works out which one a commit touches,
+# and each job runs only when it matters. A job a filter skips never reports a status — so branch
+# protection must require **`ci / ci-ok` and nothing else**: that job always runs and fails when any
+# job it depends on failed or was cancelled, and passes when they passed or were (correctly)
+# skipped. Requiring `ci / server` directly would leave a web-only PR waiting forever.
+#
+# Job names are part of that contract. Rename one and update `ci-ok` in the same change.
 name: ci
 
 on:
@@ -20,8 +27,49 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: test
+  # Which application changed. Plain git rather than a third-party action: the files are already
+  # here, and a filter is a few lines. A change to the workflows (or anything shared) runs
+  # everything — a filter that excluded its own workflow would let a broken workflow merge
+  # without ever running. A tag, a new branch, or an unknown base runs everything too.
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      server: ${{ steps.filter.outputs.server }}
+      web: ${{ steps.filter.outputs.web }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: filter
+        env:
+          BASE: >-
+            ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha
+                || github.event.before }}
+          HEAD: ${{ github.sha }}
+        run: |
+          all() { echo "server=true" >> "$GITHUB_OUTPUT"; echo "web=true" >> "$GITHUB_OUTPUT"; echo "$1"; exit 0; }
+          case "$GITHUB_REF" in refs/tags/*) all "tag: running everything" ;; esac
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] \
+             || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            all "no usable base: running everything"
+          fi
+          files=$(git diff --name-only "$BASE...$HEAD")
+          echo "changed files:"; echo "$files" | sed 's/^/  /'
+          shared='^(\.github/|scripts/|docker-compose[^/]*\.ya?ml$|render\.yaml$|\.gitattributes$|\.trivyignore$|\.gitleaks\.toml$)'
+          server=false; web=false
+          echo "$files" | grep -Eq "$shared" && server=true && web=true
+          echo "$files" | grep -Eq '^(server|docker)/' && server=true
+          echo "$files" | grep -Eq '^web/' && web=true
+          echo "server=$server" >> "$GITHUB_OUTPUT"
+          echo "web=$web" >> "$GITHUB_OUTPUT"
+          echo "server=$server web=$web"
+
+  server:
+    name: server
+    needs: [changes]
+    if: needs.changes.outputs.server == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -104,6 +152,8 @@ jobs:
   # The image Render runs (#42): built and started on every pull request, in parallel with `test`.
   docker:
     name: docker
+    needs: [changes]
+    if: needs.changes.outputs.server == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -165,6 +215,130 @@ jobs:
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/work" -w /work             aquasec/trivy:0.58.1 image --quiet --severity HIGH,CRITICAL --ignore-unfixed             --ignorefile .trivyignore --exit-code 1 task-management:ci
 
+  # The web app (#64). typecheck is its own step before build, so a type error is reported as
+  # one and not as a failed build with the message buried in Vite's output.
+  web:
+    name: web
+    needs: [changes]
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    env:
+      VITE_API_URL: http://localhost:3000
+      HUSKY: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: server/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Format
+        run: npx prettier --check .
+      # Component tests with the coverage thresholds from vite.config.ts (#63).
+      - name: Test with coverage
+        run: npm run test:coverage
+      - name: Build
+        run: npm run build
+      - name: Bundle size
+        working-directory: .
+        run: node scripts/ci/bundle-size.mjs web/dist
+      # Exactly what would be deployed, downloadable from the run.
+      - name: Upload the build
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist/
+          retention-days: 14
+
+  # End to end (#63) against the real stack: PostgreSQL, the API from source, and the built web
+  # app served by `vite preview`. Runs when either application changed: a server change can break
+  # the web journey as easily as a web change can.
+  e2e:
+    name: e2e
+    needs: [changes]
+    if: needs.changes.outputs.server == 'true' || needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: taskdb_e2e
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=5s --health-timeout=5s --health-retries=10
+    env:
+      HUSKY: '0'
+      # Dummy values only.
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/taskdb_e2e
+      JWT_SECRET: ci-dummy-secret-not-used-anywhere-real-000
+      NODE_ENV: development
+      CORS_ORIGINS: http://localhost:5173
+      # One browser makes a whole journey's requests from one address (web/playwright.config.ts).
+      RATE_LIMIT_MAX: '10000'
+      LOG_LEVEL: warn
+      VITE_API_URL: http://localhost:3000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: server/.nvmrc
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            web/package-lock.json
+
+      - name: Start the API
+        working-directory: server
+        run: |
+          npm ci
+          npm run migrate:up
+          nohup npx tsx src/server.ts > ../api.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS localhost:3000/readyz && exit 0; sleep 2; done
+          cat ../api.log; exit 1
+
+      - name: Build and serve the web app
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+          nohup npx vite preview --port 5173 --strictPort > ../web.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS -o /dev/null localhost:5173 && exit 0; sleep 1; done
+          cat ../web.log; exit 1
+
+      - name: Install Chromium
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+
+      # The journey and the viewer story, with axe on the main screens.
+      - name: Playwright
+        working-directory: web
+        run: npx playwright test
+
+      # A failed E2E run without its trace is close to unusable.
+      - name: Upload traces, screenshots and videos
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results
+          path: |
+            web/test-results/
+            web/playwright-report/
+            api.log
+            web.log
+          retention-days: 14
+
   # Known-vulnerable dependencies (#44): high or critical advisories fail, unless accepted in
   # .github/audit-allowlist.json with a reason and an expiry. Reads the lockfile; no install.
   audit:
@@ -207,6 +381,24 @@ jobs:
           git config --global --add safe.directory '*'
           docker run --rm -v "$PWD:/repo" -w /repo zricethezav/gitleaks:v8.21.2             git . --config .gitleaks.toml --log-opts="$RANGE" --redact --no-banner --verbose
 
+  # The only check branch protection should require (see the top of this file). `if: always()`
+  # makes it run even when a dependency failed or was skipped; it then fails on any failure or
+  # cancellation and passes on success or a skip the filter decided.
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [changes, server, docker, web, e2e, audit, secrets]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          bad=$(echo "$RESULTS" | jq -r '[to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | .key] | join(", ")')
+          if [ -n "$bad" ]; then echo "::error::failed or cancelled: $bad"; exit 1; fi
+          echo "all required jobs passed or were skipped by the path filter"
+
   # Publish to GHCR (#43): only from main or a v* tag, and only after every gate passed on the same
   # commit, so nothing publishes from a commit whose tests failed. A PR publishes nothing.
   publish:
@@ -214,7 +406,7 @@ jobs:
     if: >-
       github.event_name == 'push' &&
       (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    needs: [test, docker, audit, secrets]
+    needs: [server, docker, e2e, audit, secrets]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
