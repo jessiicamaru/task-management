@@ -23,6 +23,11 @@ const production = {
 };
 
 const errorsFor = envErrors;
+/** The errors of an environment that may be valid: [] when it parses. */
+const problemsOf = (source: Record<string, string>) => {
+  const result = parseEnv(source);
+  return result.ok ? [] : result.errors;
+};
 
 describe('parseEnv', () => {
   it('applies defaults to a minimal environment', () => {
@@ -110,6 +115,34 @@ describe('parseEnv', () => {
     const { CORS_ORIGINS: _omitted, ...withoutCors } = production;
 
     expect(errorsFor(withoutCors)).toEqual(['CORS_ORIGINS: required in production']);
+  });
+
+  it.each([
+    'postgres://u:p@dpg-abc123.oregon-postgres.render.com:5432/app',
+    'postgres://u:p@db.example.com/app',
+    'postgres://u:p@203.0.113.7/app',
+  ])('refuses DATABASE_SSL=false in production for a public host (%s)', (url) => {
+    expect(problemsOf({ ...production, DATABASE_URL: url })).toEqual([
+      'DATABASE_SSL: must be true in production when DATABASE_URL points at a public host',
+    ]);
+    expect(problemsOf({ ...production, DATABASE_URL: url, DATABASE_SSL: 'true' })).toEqual([]);
+  });
+
+  it.each([
+    'postgres://u:p@localhost:5432/app',
+    'postgres://u:p@127.0.0.1/app',
+    'postgres://u:p@db:5432/app', // compose
+    'postgres://u:p@postgres/app', // a CI service container
+    'postgres://u:p@dpg-abc123-a/app', // Render's internal hostname
+    'postgres://u:p@10.0.3.4/app',
+  ])('allows DATABASE_SSL=false in production for a private host (%s)', (url) => {
+    expect(problemsOf({ ...production, DATABASE_URL: url })).toEqual([]);
+  });
+
+  it('applies the SSL rule only in production', () => {
+    expect(problemsOf({ ...minimal, DATABASE_URL: 'postgres://u:p@db.example.com/app' })).toEqual(
+      [],
+    );
   });
 
   it('accepts a valid production environment and splits CORS origins', () => {

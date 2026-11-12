@@ -138,7 +138,32 @@ export function parseEnv(source: Readonly<Record<string, string | undefined>>): 
   return { ok: false, errors: [...new Set(errors)] };
 }
 
-function productionErrors({ NODE_ENV, JWT_SECRET, CORS_ORIGINS }: RawEnv): string[] {
+/**
+ * Whether a database host is reachable only inside a private network: an address on this machine,
+ * or a single-label name — a compose or CI service (`db`, `postgres`) or a platform's private
+ * hostname (Render's internal `dpg-…-a`). A dotted name resolves publicly, so traffic to it leaves
+ * the private network and must be encrypted (#47).
+ */
+function isPrivateDatabaseHost(databaseUrl: string): boolean {
+  let host: string;
+  try {
+    host = new URL(databaseUrl).hostname;
+  } catch {
+    return true; // A malformed URL is reported by the schema; do not add a second error.
+  }
+  if (host === 'localhost' || host === '[::1]' || /^127\./.test(host)) return true;
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(host))
+    return /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(host);
+  return !host.includes('.');
+}
+
+function productionErrors({
+  NODE_ENV,
+  JWT_SECRET,
+  CORS_ORIGINS,
+  DATABASE_URL,
+  DATABASE_SSL,
+}: RawEnv): string[] {
   if (NODE_ENV?.trim() !== 'production') return [];
   const errors: string[] = [];
 
@@ -156,6 +181,15 @@ function productionErrors({ NODE_ENV, JWT_SECRET, CORS_ORIGINS }: RawEnv): strin
     .filter(Boolean);
   if (origins.length === 0) {
     errors.push('CORS_ORIGINS: required in production');
+  }
+
+  // A managed database reached over a public hostname without TLS sends every password hash and
+  // token in clear. Render's external URL is such a host; its internal one is not.
+  const ssl = DATABASE_SSL !== undefined && /^(true|1)$/i.test(DATABASE_SSL);
+  if (DATABASE_URL !== undefined && !ssl && !isPrivateDatabaseHost(DATABASE_URL)) {
+    errors.push(
+      'DATABASE_SSL: must be true in production when DATABASE_URL points at a public host',
+    );
   }
 
   return errors;
