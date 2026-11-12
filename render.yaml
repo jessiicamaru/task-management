@@ -1,0 +1,82 @@
+# Render Blueprint (#46): the production configuration, reviewable in a diff and reproducible after
+# an accidental deletion. Apply it from the Render dashboard: New → Blueprint → this repository.
+# The step-by-step guide is docs/deployment-render.md (#48).
+#
+# What runs: the API image CI published to GHCR (#43), not a build on Render. CI and production run
+# the same bytes, and a rollback is a deploy of an earlier `sha-` tag. The pipeline picks the tag
+# (#45); `latest` below is only what the very first deploy starts from.
+#
+# Free plan, and the behaviour it explains:
+#   - the web service SLEEPS after 15 minutes without traffic; the next request waits 30-60 s
+#     while it starts. That is the platform, not a bug (docs/deployment-render.md, #47).
+#   - the free PostgreSQL instance EXPIRES 90 days after creation (Render keeps it 14 days more
+#     before deleting it). Upgrade it, or export and recreate it, before then.
+#   - connections are capped low (about 22 in total), hence DB_POOL_MAX=5.
+#   - the filesystem is ephemeral: nothing written to disk survives a deploy or a restart.
+#
+# Set by hand, not in this file (`sync: false`): CORS_ORIGINS — the web app's URL, known once its
+# static site exists (#66). Applying the blueprint asks for it; until it is set the API refuses to
+# boot in production, by design (#47).
+#
+# Region: Singapore, the nearest to the expected users. It cannot be changed after creation, and
+# the database and the service must share it, or every query crosses the internet.
+
+databases:
+  - name: task-management-db
+    databaseName: taskdb
+    user: taskuser
+    plan: free
+    region: singapore
+    # Must match the compose stack and CI (postgres:16-alpine).
+    postgresMajorVersion: '16'
+    # No connections from the internet: only services in this Render account, over the private
+    # network. For a manual psql session, use the dashboard's shell or allow one IP temporarily.
+    ipAllowList: []
+
+services:
+  - type: web
+    name: task-management-api
+    runtime: image
+    image:
+      # Public package: no registry credentials needed (docs/docker.md).
+      url: ghcr.io/jessiicamaru/task-management:latest
+    plan: free
+    region: singapore
+    # /healthz is liveness only: it never touches the database (#8), so a database hiccup does not
+    # make Render restart a healthy instance. /readyz is what the post-deploy smoke test checks.
+    healthCheckPath: /healthz
+    # The pipeline deploys (#45), after CI passed and the image was published. Render's default
+    # deploys on every push, including one that failed CI — and both on would race.
+    autoDeploy: false
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # The internal connection string: the database's private hostname, inside Render's network.
+      # Wired by reference, so no credential is copied anywhere, and it survives a rotation.
+      - key: DATABASE_URL
+        fromDatabase:
+          name: task-management-db
+          property: connectionString
+      # TLS to the database. Not required for the private hostname by the app's own boot check
+      # (#47), but cheap, and correct if the URL is ever switched to the external one.
+      - key: DATABASE_SSL
+        value: 'true'
+      # Render generates a strong value once and keeps it; it never exists in the repository.
+      # Regenerating it signs every user out: all issued tokens stop verifying.
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_ACCESS_TTL
+        value: 15m
+      - key: JWT_REFRESH_TTL
+        value: 7d
+      - key: CORS_ORIGINS
+        sync: false
+      # The free PostgreSQL's ceiling is about 22 connections, shared with migrations and psql.
+      - key: DB_POOL_MAX
+        value: '5'
+      # 512 MB instance: collect before the container is OOM-killed, which leaves no log at all.
+      # A starting value from #47, to be measured under load.
+      - key: NODE_OPTIONS
+        value: --max-old-space-size=460
+      - key: LOG_LEVEL
+        value: info
