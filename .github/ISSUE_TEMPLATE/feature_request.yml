@@ -1,0 +1,36 @@
+name: Feature request
+description: Something that does not exist yet and should.
+title: 'feat(<scope>): '
+labels: ['type: feat']
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is missing
+      description: The problem from the user's side, not the solution. Who hits it, and when.
+    validations:
+      required: true
+
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it matters
+      description: What it unblocks, or what people do today instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: A possible approach
+      description: Optional. Endpoints, screens or files it would touch, if you have an idea.
+    validations:
+      required: false
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: How we would know it is done
+      description: Checkable outcomes — a request and its status, a screen that shows something.
+    validations:
+      required: false

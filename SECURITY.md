@@ -13,6 +13,27 @@ deployed. Credit is given unless you ask otherwise.
 There is no bug bounty. This is a course project; please test only against your own local copy
 (`docker compose up`), never against a deployment you do not own.
 
+## Known gaps
+
+What this project does **not** do yet. Listed so that nobody relies on it, and so that a report
+about one of these is a known limitation rather than a surprise.
+
+- **No email verification.** Registration accepts any address that is well formed; the account
+  works immediately. Someone can register with an address they do not own.
+- **No password reset.** A forgotten password cannot be recovered; there is no reset flow.
+- **No "sign out everywhere".** Logout revokes the current device's refresh token family only.
+  There is no endpoint that ends every session of a user.
+- **An access token outlives logout** by up to 15 minutes: it is a JWT checked without the database
+  ([ADR 0002](docs/adr/0002-opaque-refresh-tokens.md)).
+- **Rate limiting is per instance.** The limiters keep their counts in memory: with two instances,
+  a caller gets twice the attempts, and a restart resets the counts. There is no per-account lockout
+  either, only per IP.
+- **The database certificate is not verified.** TLS to Render's PostgreSQL encrypts but does not
+  authenticate the server ([ADR 0006](docs/adr/0006-postgres-tls-without-verification.md)).
+- **The web app keeps the refresh token in `localStorage`**, so a script injected into the page
+  could read it. React escapes rendered content, and nothing renders raw HTML, but it is not an
+  `HttpOnly` cookie.
+
 ## What runs automatically
 
 | Check | Where | Fails on |
