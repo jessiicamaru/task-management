@@ -359,6 +359,29 @@ jobs:
             web.log
           retention-days: 14
 
+  # Code structure limits (#119): lines per file, files per folder, complexity per function.
+  # Existing excess is recorded in scripts/structure-baseline.json and may only shrink.
+  structure:
+    name: structure
+    needs: [changes]
+    if: needs.changes.outputs.server == 'true' || needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      HUSKY: '0'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: server/.nvmrc
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            web/package-lock.json
+      # Each package's own ESLint and TypeScript parser measure its files.
+      - run: npm ci --prefix server --ignore-scripts && npm ci --prefix web --ignore-scripts
+      - run: npm run structure
+
   # Known-vulnerable dependencies (#44): high or critical advisories fail, unless accepted in
   # .github/audit-allowlist.json with a reason and an expiry. Reads the lockfile; no install.
   audit:
@@ -407,7 +430,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, server, docker, web, e2e, audit, secrets]
+    needs: [changes, server, docker, web, e2e, structure, audit, secrets]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
