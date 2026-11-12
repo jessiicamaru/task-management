@@ -123,6 +123,19 @@ Issues within a milestone are ordered by dependency and each carries a `Depends 
 
 ## Working on this repo
 
+Before pushing, run the CI gates locally from the repository root:
+
+```bash
+npm run verify                  # lint, typecheck, format check and tests in server/ and web/
+npm run verify -- --no-test     # the static gates only: seconds, no database needed
+npm run verify -- --only web    # one package
+npm run fix                     # eslint --fix and prettier --write in both packages
+```
+
+The tests need the compose database (`docker compose up -d db`). Lint, typecheck and format run in
+parallel, then each package's tests in turn; a failing gate's output is printed at the end, and the
+others stay quiet. `verify` never changes a file; `fix` is the command that does.
+
 The repository ships with Claude Code skills that encode these conventions, so the tooling and the
 codebase cannot drift apart.
 
