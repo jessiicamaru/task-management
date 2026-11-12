@@ -3,10 +3,10 @@
 React 19 + Vite + TypeScript single-page app. Talks to [`server/`](../server) over REST; it has no
 backend of its own and holds no secrets — everything it ships is public by definition.
 
-> **Scaffold only.** [#51](https://github.com/jessiicamaru/task-management/issues/51) laid out the
-> app, its tooling and a hello route; the design system is
-> [#56](https://github.com/jessiicamaru/task-management/issues/56), and each capability arrives with
-> its milestone, built alongside [`server/`](../server) rather than after it.
+Sign in, create projects and invite members, and work tasks on a board or a list: filters,
+drag-and-drop status changes within the allowed transitions, a task drawer for editing and
+comments, loading, empty and error states for every screen, light and dark themes. How it is put
+together, for someone about to add a feature, is in [`docs/frontend.md`](../docs/frontend.md).
 
 ## Getting started
 
@@ -28,6 +28,7 @@ npm run build          # tsc -b, then vite build → dist/
 | `npm test` | Vitest + Testing Library (jsdom), MSW for the API |
 | `npm run test:coverage` | The same, with coverage; fails below the thresholds (see Tests) |
 | `npm run test:e2e` | Playwright against the compose stack (see Tests) |
+| `npm run screenshots` | Regenerate the README screenshots in `docs/images/` from the running compose stack |
 
 TypeScript runs under the same strict flags as the server. Imports use the `@/` alias for `src/`
 (configured in both `tsconfig.app.json` and `vite.config.ts`). Tailwind v4 reads its tokens from
