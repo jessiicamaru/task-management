@@ -1,0 +1,22 @@
+{
+  "limits": {
+    "fileLines": 500,
+    "folderFiles": 25,
+    "complexity": 20
+  },
+  "violations": {
+    "fileLines": {
+      "server/src/openapi/document.ts": 543,
+      "web/src/features/projects/ProjectDetailPage.tsx": 862
+    },
+    "folderFiles": {},
+    "complexity": {
+      "server/src/modules/tasks/tasks.repository.ts listTasks": 24,
+      "web/src/features/projects/permissions.ts can": 51,
+      "web/src/features/projects/ProjectDetailPage.tsx ProjectDetailPage": 47,
+      "web/src/features/tasks/TaskDrawer.tsx TaskDrawer": 24,
+      "web/src/features/tasks/TasksBoardPage.tsx TasksBoardPage": 24,
+      "web/src/lib/api-client.ts request": 50
+    }
+  }
+}

@@ -8,6 +8,7 @@
   },
   "scripts": {
     "verify": "node scripts/verify.mjs",
-    "fix": "node scripts/verify.mjs --fix"
+    "fix": "node scripts/verify.mjs --fix",
+    "structure": "node scripts/structure-check.mjs"
   }
 }
