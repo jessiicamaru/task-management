@@ -130,7 +130,14 @@ npm run verify                  # lint, typecheck, format check and tests in ser
 npm run verify -- --no-test     # the static gates only: seconds, no database needed
 npm run verify -- --only web    # one package
 npm run fix                     # eslint --fix and prettier --write in both packages
+npm run cleanup                 # dry run: local branches/worktrees whose PRs merged
+npm run cleanup -- --apply      # remove them (each printed with the SHA that restores it)
 ```
+
+`cleanup` asks GitHub, not git, whether a branch merged: rebase merges give every commit a new SHA,
+so `git branch --merged` misses most of them. It never touches `main`, the current branch, a
+worktree with uncommitted changes, a branch with commits after its PR merged, or (without
+`--include-agent-worktrees`) the worktrees under `.claude/worktrees/`.
 
 The tests need the compose database (`docker compose up -d db`). Lint, typecheck and format run in
 parallel, then each package's tests in turn; a failing gate's output is printed at the end, and the
