@@ -7,7 +7,8 @@
  *   npm run verify -- --no-test    the static gates only (seconds, no database needed)
  *   npm run fix                    eslint --fix and prettier --write, in both packages
  *
- * Two phases. The static gates (lint, typecheck, format) run in parallel: they are cheap and
+ * Two phases. The static gates (lint, typecheck, format, and the structure check from #119) run
+ * in parallel: they are cheap and
  * single-threaded. Then the test suites, one package at a time: each is already parallel inside,
  * and running both at once overloads a laptop until timing-sensitive tests time out. Output is
  * printed only for a gate that fails, so the log is the failures, not eight interleaved streams.
@@ -52,6 +53,9 @@ for (const pkg of packages) {
 const gates = packages.flatMap((pkg) =>
   (mode === 'fix' ? FIX : [...STATIC, ...TESTS]).map((script) => ({ pkg, script })),
 );
+// Repository-wide static gates (root package.json), run with the per-package ones.
+if (mode === 'verify') gates.unshift({ pkg: '.', script: 'structure' });
+const ROOT_GATES = ['structure'];
 const total = gates.length;
 const started = Date.now();
 const seconds = (since) => `${((Date.now() - since) / 1000).toFixed(1)}s`;
@@ -63,7 +67,7 @@ function run({ pkg, script }) {
     // One command line built only from the fixed lists above, never from user input: a shell is
     // needed because npm is npm.cmd on Windows.
     const child = spawn(`npm run --silent ${script}`, {
-      cwd: `${ROOT}${pkg}`,
+      cwd: pkg === '.' ? ROOT : `${ROOT}${pkg}`,
       shell: true,
       env: { ...process.env, FORCE_COLOR: '1' },
     });
@@ -97,7 +101,9 @@ if (mode === 'fix') {
     }),
   );
 } else {
-  const staticGates = gates.filter((g) => STATIC.includes(g.script));
+  const staticGates = gates.filter(
+    (g) => STATIC.includes(g.script) || ROOT_GATES.includes(g.script),
+  );
   await Promise.all(staticGates.map((gate) => run(gate).then(report)));
   for (const gate of gates.filter((g) => TESTS.includes(g.script))) report(await run(gate));
 }

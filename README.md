@@ -136,6 +136,12 @@ The tests need the compose database (`docker compose up -d db`). Lint, typecheck
 parallel, then each package's tests in turn; a failing gate's output is printed at the end, and the
 others stay quiet. `verify` never changes a file; `fix` is the command that does.
 
+`verify` (and CI) also runs `npm run structure`: at most 500 lines per file, 25 code files per
+folder and a complexity of 20 per function. What already exceeds a limit is recorded in
+`scripts/structure-baseline.json` and may not grow. When you bring something back under a limit, the
+check asks you to record it with `npm run structure -- --write-baseline`, so the baseline only moves
+down. When a limit blocks a change that is right, raise or exempt it in the same PR and say why.
+
 The repository ships with Claude Code skills that encode these conventions, so the tooling and the
 codebase cannot drift apart.
 
