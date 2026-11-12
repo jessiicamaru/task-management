@@ -56,7 +56,8 @@ jobs:
             all "no usable base: running everything"
           fi
           files=$(git diff --name-only "$BASE...$HEAD")
-          echo "changed files:"; echo "$files" | sed 's/^/  /'
+          echo "changed files:"
+          printf '%s\n' "$files"
           shared='^(\.github/|scripts/|docker-compose[^/]*\.ya?ml$|render\.yaml$|\.gitattributes$|\.trivyignore$|\.gitleaks\.toml$)'
           server=false; web=false
           echo "$files" | grep -Eq "$shared" && server=true && web=true
@@ -305,7 +306,7 @@ jobs:
           npm ci
           npm run migrate:up
           nohup npx tsx src/server.ts > ../api.log 2>&1 &
-          for i in $(seq 1 30); do curl -fsS localhost:3000/readyz && exit 0; sleep 2; done
+          for _ in $(seq 1 30); do curl -fsS localhost:3000/readyz && exit 0; sleep 2; done
           cat ../api.log; exit 1
 
       - name: Build and serve the web app
@@ -314,7 +315,7 @@ jobs:
           npm ci
           npm run build
           nohup npx vite preview --port 5173 --strictPort > ../web.log 2>&1 &
-          for i in $(seq 1 30); do curl -fsS -o /dev/null localhost:5173 && exit 0; sleep 1; done
+          for _ in $(seq 1 30); do curl -fsS -o /dev/null localhost:5173 && exit 0; sleep 1; done
           cat ../web.log; exit 1
 
       - name: Install Chromium
