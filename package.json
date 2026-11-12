@@ -9,6 +9,7 @@
   "scripts": {
     "verify": "node scripts/verify.mjs",
     "fix": "node scripts/verify.mjs --fix",
-    "structure": "node scripts/structure-check.mjs"
+    "structure": "node scripts/structure-check.mjs",
+    "cleanup": "node scripts/cleanup-merged.mjs"
   }
 }
