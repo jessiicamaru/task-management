@@ -21,7 +21,7 @@ There is no bug bounty. This is a course project; please test only against your 
 | Trivy image scan | `ci / docker` on every PR | fixable HIGH/CRITICAL in the image; results in the Security tab |
 | gitleaks | `ci / secrets` on every PR | a secret in the new commits (`.gitleaks.toml`) |
 | CodeQL | `codeql` on PRs to main, and weekly | reported in the Security tab |
-| Dependabot | weekly | opens grouped update PRs for npm, Docker base images and Actions |
+| Dependabot | monthly | one grouped PR per ecosystem: npm minor and patch, Docker base images, Actions; no npm or image majors |
 
 ## Accepting a finding
 
