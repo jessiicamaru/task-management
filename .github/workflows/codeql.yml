@@ -26,6 +26,7 @@ jobs:
     permissions:
       contents: read
       security-events: write
+      actions: read # codeql-action reads the workflow run (v4.39.5+)
     steps:
       - uses: actions/checkout@v7
 

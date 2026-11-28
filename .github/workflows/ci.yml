@@ -179,6 +179,7 @@ jobs:
     permissions:
       contents: read
       security-events: write # Trivy findings into the Security tab
+      actions: read # codeql-action/upload-sarif reads the workflow run (v4.39.5+)
     # A fresh database for the image, not the test job's.
     services:
       postgres:
