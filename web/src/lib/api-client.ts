@@ -179,17 +179,17 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
     // Silent refresh interceptor: trigger single refresh and retry once when token expires
     if (response.status === 401 && errorCode === 'token_expired' && !_isRetry && refreshHandler) {
-      try {
-        const refreshedToken = await refreshHandler();
-        if (refreshedToken) {
-          return await request<T>(path, {
-            ...options,
-            auth: refreshedToken,
-            _isRetry: true,
-          });
-        }
-      } catch {
-        // If refresh fails, fall through to throw original ApiError
+      // A refresh that fails for any reason other than the session ending (a network error, a 5xx,
+      // a 429) rejects with that error, which reaches the caller instead of this 401: the session
+      // is not over, so nothing must treat it as such (#138). A null token means it is over, and
+      // the original 401 below reports it.
+      const refreshedToken = await refreshHandler();
+      if (refreshedToken) {
+        return request<T>(path, {
+          ...options,
+          auth: refreshedToken,
+          _isRetry: true,
+        });
       }
     }
 
