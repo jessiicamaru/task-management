@@ -1,4 +1,5 @@
 import { query } from '../../db/pool.js';
+import { withTransaction } from '../../db/transaction.js';
 import { ConflictError } from '../../utils/errors.js';
 
 export interface UserRow {
@@ -49,13 +50,23 @@ export interface AuthRepository {
   createRefreshToken(data: CreateRefreshTokenData): Promise<RefreshTokenRow>;
   findRefreshTokenByHash(tokenHash: string): Promise<RefreshTokenRow | null>;
   /**
-   * Atomically marks a live token as used. Resolves false when it was already revoked — including
-   * by a concurrent refresh of the same token a moment earlier.
+   * Rotates a refresh token as one transaction (#139): claims `claimId` only while it is still live,
+   * inserts its successor, links the two, and removes the same user's tokens that expired more than
+   * 30 days ago. Resolves null, having changed nothing, when the claim loses: the token was already
+   * used, possibly by a concurrent refresh a moment earlier. A failure part-way rolls everything
+   * back, so the presented token stays usable.
    */
-  claimRefreshToken(id: string): Promise<boolean>;
+  rotateRefreshToken(
+    claimId: string,
+    successor: CreateRefreshTokenData,
+  ): Promise<RefreshTokenRow | null>;
   revokeRefreshToken(id: string, replacedBy?: string): Promise<void>;
   revokeFamily(familyId: string): Promise<void>;
 }
+
+const TOKEN_COLUMNS = `id, user_id AS "userId", token_hash AS "tokenHash", family_id AS "familyId",
+  expires_at AS "expiresAt", revoked_at AS "revokedAt", replaced_by AS "replacedBy",
+  user_agent AS "userAgent", ip, created_at AS "createdAt"`;
 
 export class PostgresAuthRepository implements AuthRepository {
   async createUser({ email, passwordHash, name }: CreateUserData): Promise<UserRow> {
@@ -138,17 +149,50 @@ export class PostgresAuthRepository implements AuthRepository {
     return result.rows[0] ?? null;
   }
 
-  async claimRefreshToken(id: string): Promise<boolean> {
-    // The `revoked_at IS NULL` predicate makes this the race's referee: of two concurrent refreshes
-    // of one token, exactly one UPDATE matches the row.
-    const result = await query(
-      `UPDATE refresh_tokens
-       SET revoked_at = now()
-       WHERE id = $1 AND revoked_at IS NULL
-       RETURNING id`,
-      [id],
-    );
-    return (result.rowCount ?? 0) === 1;
+  async rotateRefreshToken(
+    claimId: string,
+    { userId, tokenHash, familyId, expiresAt, userAgent, ip }: CreateRefreshTokenData,
+  ): Promise<RefreshTokenRow | null> {
+    return withTransaction(async (client) => {
+      // The `revoked_at IS NULL` predicate makes this the race's referee: of two concurrent
+      // refreshes of one token, exactly one UPDATE matches the row.
+      const claimed = await client.query(
+        `UPDATE refresh_tokens SET revoked_at = now()
+         WHERE id = $1 AND revoked_at IS NULL
+         RETURNING id`,
+        [claimId],
+      );
+      if ((claimed.rowCount ?? 0) !== 1) return null;
+
+      const inserted = await client.query<RefreshTokenRow>(
+        `INSERT INTO refresh_tokens (user_id, token_hash, family_id, expires_at, user_agent, ip)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING ${TOKEN_COLUMNS}`,
+        [userId, tokenHash, familyId, expiresAt.toISOString(), userAgent ?? null, ip ?? null],
+      );
+      const successor = inserted.rows[0];
+      if (!successor) throw new Error('Failed to insert refresh token');
+
+      await client.query(`UPDATE refresh_tokens SET replaced_by = $2 WHERE id = $1`, [
+        claimId,
+        successor.id,
+      ]);
+
+      // Every page load rotates the token and adds a row. Tidy this user's long-expired ones here,
+      // bounded, rather than relying on someone running `npm run db:cleanup` (#139). The 30 days
+      // match that script: the forensic window for reuse investigations.
+      await client.query(
+        `DELETE FROM refresh_tokens
+         WHERE id IN (
+           SELECT id FROM refresh_tokens
+           WHERE user_id = $1 AND expires_at < now() - interval '30 days'
+           LIMIT 100
+         )`,
+        [userId],
+      );
+
+      return successor;
+    });
   }
 
   async revokeRefreshToken(id: string, replacedBy?: string): Promise<void> {

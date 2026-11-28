@@ -17,6 +17,7 @@ describe('AuthService - Unit Tests', () => {
   let createRefreshTokenSpy: ReturnType<typeof vi.fn>;
   let findRefreshTokenByHashSpy: ReturnType<typeof vi.fn>;
   let revokeRefreshTokenSpy: ReturnType<typeof vi.fn>;
+  let rotateRefreshTokenSpy: ReturnType<typeof vi.fn>;
   let revokeFamilySpy: ReturnType<typeof vi.fn>;
   let service: AuthService;
 
@@ -26,6 +27,7 @@ describe('AuthService - Unit Tests', () => {
     createRefreshTokenSpy = vi.fn();
     findRefreshTokenByHashSpy = vi.fn();
     revokeRefreshTokenSpy = vi.fn();
+    rotateRefreshTokenSpy = vi.fn();
     revokeFamilySpy = vi.fn();
 
     const mockRepo = {
@@ -35,7 +37,7 @@ describe('AuthService - Unit Tests', () => {
       updateUserPasswordHash: vi.fn(),
       createRefreshToken: createRefreshTokenSpy,
       findRefreshTokenByHash: findRefreshTokenByHashSpy,
-      claimRefreshToken: vi.fn().mockResolvedValue(true),
+      rotateRefreshToken: rotateRefreshTokenSpy,
       revokeRefreshToken: revokeRefreshTokenSpy,
       revokeFamily: revokeFamilySpy,
     } as unknown as AuthRepository;
@@ -161,7 +163,7 @@ describe('AuthService - Unit Tests', () => {
 
       findRefreshTokenByHashSpy.mockResolvedValue(validToken);
       findUserByIdSpy.mockResolvedValue(user);
-      createRefreshTokenSpy.mockResolvedValue({
+      rotateRefreshTokenSpy.mockResolvedValue({
         id: 'tok_new_rotated',
         userId: 'usr_1',
         tokenHash: 'new_hash',
@@ -178,7 +180,11 @@ describe('AuthService - Unit Tests', () => {
 
       expect(result).toHaveProperty('accessToken');
       expect(result).toHaveProperty('refreshToken');
-      expect(revokeRefreshTokenSpy).toHaveBeenCalledWith('tok_live', 'tok_new_rotated');
+      // One call claims tok_live and issues its successor in the same family, atomically.
+      expect(rotateRefreshTokenSpy).toHaveBeenCalledWith(
+        'tok_live',
+        expect.objectContaining({ userId: 'usr_1', familyId: 'fam_safe' }),
+      );
     });
   });
 });
