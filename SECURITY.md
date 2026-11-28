@@ -26,8 +26,9 @@ about one of these is a known limitation rather than a surprise.
 - **An access token outlives logout** by up to 15 minutes: it is a JWT checked without the database
   ([ADR 0002](docs/adr/0002-opaque-refresh-tokens.md)).
 - **Rate limiting is per instance.** The limiters keep their counts in memory: with two instances,
-  a caller gets twice the attempts, and a restart resets the counts. There is no per-account lockout
-  either, only per IP.
+  a caller gets twice the attempts, and a restart resets the counts. Login failures are limited per
+  account and address (10 per 15 minutes) and per address (50), so a shared network is not locked
+  out by one person, but a slow guess spread across many addresses is not stopped.
 - **The database certificate is not verified.** TLS to Render's PostgreSQL encrypts but does not
   authenticate the server ([ADR 0006](docs/adr/0006-postgres-tls-without-verification.md)).
 - **The web app keeps the refresh token in `localStorage`**, so a script injected into the page

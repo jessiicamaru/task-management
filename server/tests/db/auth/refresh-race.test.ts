@@ -8,11 +8,17 @@ import { registerUser } from '../../helpers/auth.js';
 
 /*
  * The limiters are replaced with pass-throughs here: twenty concurrent refreshes from one IP are
- * far over the auth limiter's 10 attempts, and limiting is tested on its own (rate-limit.test.ts).
+ * far over the refresh limiter's budget, and limiting is tested on its own (rate-limit.test.ts).
  */
 vi.mock('../../../src/middlewares/rate-limit.js', () => {
   const pass = (_req: unknown, _res: unknown, next: () => void) => next();
-  return { globalLimiter: pass, authLimiter: pass };
+  return {
+    globalLimiter: pass,
+    loginAccountLimiter: pass,
+    loginAddressLimiter: pass,
+    registerLimiter: pass,
+    refreshLimiter: pass,
+  };
 });
 const app = testApp();
 const refresh = (refreshToken: string) =>

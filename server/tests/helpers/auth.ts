@@ -21,6 +21,16 @@ export function uniqueEmail(prefix = 'user'): string {
   return `${prefix}-${randomBytes(4).toString('hex')}@example.test`;
 }
 
+/**
+ * A different client address for each registration. The register limiter (#140) allows 20 per
+ * address per hour, and a test file registers far more users than that, each standing for a
+ * different person. Behind one trusted proxy hop the API reads the caller from X-Forwarded-For.
+ */
+function distinctAddress(): string {
+  const [a = 0, b = 0, c = 0] = randomBytes(3);
+  return `10.${a}.${b}.${c}`;
+}
+
 /** Registers a user through the API and logs them in. */
 export async function registerUser(
   app: Express,
@@ -31,7 +41,10 @@ export async function registerUser(
   const password = overrides.password ?? DEFAULT_PASSWORD;
 
   const registered = expectStatus(
-    await request(app).post('/api/v1/auth/register').send({ email, password, name }),
+    await request(app)
+      .post('/api/v1/auth/register')
+      .set('X-Forwarded-For', distinctAddress())
+      .send({ email, password, name }),
     201,
   );
   const session = await loginAs(app, { email, password });
