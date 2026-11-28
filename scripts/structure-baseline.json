@@ -16,7 +16,7 @@
       "web/src/features/projects/ProjectDetailPage.tsx ProjectDetailPage": 47,
       "web/src/features/tasks/TaskDrawer.tsx TaskDrawer": 24,
       "web/src/features/tasks/TasksBoardPage.tsx TasksBoardPage": 24,
-      "web/src/lib/api-client.ts request": 50
+      "web/src/lib/api-client.ts request": 49
     }
   }
 }

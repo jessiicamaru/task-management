@@ -9,7 +9,12 @@ import {
   type ReactNode,
 } from 'react';
 
-import { request, setAuthTokenGetter, setRefreshTokenHandler } from '../../lib/api-client';
+import {
+  ApiError,
+  request,
+  setAuthTokenGetter,
+  setRefreshTokenHandler,
+} from '../../lib/api-client';
 import type { User } from '../../lib/api-types';
 import { onSessionExpired, resetSessionExpiry } from '../../lib/session-expiry';
 
@@ -32,6 +37,24 @@ const REFRESH_TOKEN_STORAGE_KEY = 'tm_refresh_token';
 // In-memory access token storage (never written to localStorage or sessionStorage)
 let inMemoryAccessToken: string | null = null;
 let singleFlightRefreshPromise: Promise<string | null> | null = null;
+
+/**
+ * Refreshes are serialised across every tab of the app, not only within one (#138). Refresh tokens
+ * rotate, and presenting one that was already used revokes the whole family (#21): two tabs that
+ * start together and both send the stored token would sign the user out everywhere. Inside the lock
+ * a tab reads the token again, so it presents the one the previous tab just stored, never the one
+ * that tab already spent. Browsers without the Web Locks API keep per-tab single flight only.
+ */
+const REFRESH_LOCK = 'tm-refresh';
+function withRefreshLock<T>(work: () => Promise<T>): Promise<T> {
+  if (typeof navigator !== 'undefined' && 'locks' in navigator && navigator.locks) {
+    return navigator.locks.request(REFRESH_LOCK, work);
+  }
+  return work();
+}
+
+/** The server said the session is over. Anything else (no network, 5xx, 429) says nothing about it. */
+const sessionEnded = (error: unknown) => error instanceof ApiError && error.status === 401;
 
 export function getInMemoryAccessToken(): string | null {
   return inMemoryAccessToken;
@@ -60,19 +83,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     queryClient.clear();
   }, [queryClient]);
 
-  // Single-flight silent refresh function
+  // Single-flight silent refresh: one at a time in this tab, and across tabs through the lock.
+  // Resolves to the new access token, or null when the server ended the session (401). Any other
+  // failure is thrown, and the stored refresh token is kept: a network blip, a restarting API or a
+  // rate limit must not sign the user out (#138).
   const performSilentRefresh = useCallback(async (): Promise<string | null> => {
     if (singleFlightRefreshPromise) {
       return singleFlightRefreshPromise;
     }
 
-    const storedRefreshToken = localStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
-    if (!storedRefreshToken) {
-      clearSession();
-      return null;
-    }
-
-    singleFlightRefreshPromise = (async () => {
+    singleFlightRefreshPromise = withRefreshLock(async () => {
+      // Read inside the lock: another tab may have rotated the token while this one waited.
+      const storedRefreshToken = localStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
+      if (!storedRefreshToken) {
+        clearSession();
+        return null;
+      }
       try {
         const response = await request<{
           accessToken: string;
@@ -87,13 +113,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         inMemoryAccessToken = response.accessToken;
         localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, response.refreshToken);
         return response.accessToken;
-      } catch {
-        clearSession();
-        return null;
-      } finally {
-        singleFlightRefreshPromise = null;
+      } catch (error) {
+        if (sessionEnded(error)) {
+          clearSession();
+          return null;
+        }
+        throw error;
       }
-    })();
+    }).finally(() => {
+      singleFlightRefreshPromise = null;
+    });
 
     return singleFlightRefreshPromise;
   }, [clearSession]);
@@ -165,9 +194,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           resetSessionExpiry();
           setSessionExpired(false);
         }
-      } catch {
-        if (isMounted) {
+      } catch (error) {
+        if (!isMounted) return;
+        if (sessionEnded(error)) {
           clearSession();
+        } else {
+          // The API could not be reached or failed: start signed out, but keep the stored refresh
+          // token, so the next load (once the API answers) restores the session.
+          inMemoryAccessToken = null;
+          setStatus('unauthenticated');
         }
       }
     }
