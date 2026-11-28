@@ -8,6 +8,7 @@ import {
 } from '../../db/keyset.js';
 import { query } from '../../db/pool.js';
 import { withTransaction } from '../../db/transaction.js';
+import { NotFoundError } from '../../utils/errors.js';
 
 export interface ProjectRow {
   id: string;
@@ -339,10 +340,16 @@ export class PostgresProjectsRepository implements ProjectsRepository {
         newOwnerId,
       ]);
 
-      await client.query(
+      // The service checked the new owner is a member, but they may have left since (#141). If the
+      // promotion matched nobody, throwing rolls back the owner_id change above, and the old owner
+      // is not demoted below: the project never ends up without an owner.
+      const promoted = await client.query(
         `UPDATE project_members SET role = 'owner' WHERE project_id = $1 AND user_id = $2`,
         [projectId, newOwnerId],
       );
+      if ((promoted.rowCount ?? 0) !== 1) {
+        throw new NotFoundError('New owner must be an existing member', 'not_found');
+      }
 
       await client.query(
         `UPDATE project_members SET role = 'admin' WHERE project_id = $1 AND user_id = $2`,

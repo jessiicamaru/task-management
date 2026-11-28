@@ -128,7 +128,29 @@ function escapeLike(str: string): string {
   return str.replace(/[%_\\]/g, '\\$&');
 }
 
+/** A task as the API returns it: its columns, both users' names and its comment count. */
+const TASK_COLUMNS = `
+  t.id, t.project_id AS "projectId", t.title, t.description, t.status, t.priority,
+  t.due_date AS "dueDate", t.assignee_id AS "assigneeId", t.created_by AS "createdBy",
+  t.completed_at AS "completedAt", t.created_at AS "createdAt", t.updated_at AS "updatedAt",
+  ua.name AS "assigneeName",
+  uc.name AS "createdByName",
+  (SELECT COUNT(*)::int FROM task_comments c WHERE c.task_id = t.id) AS "commentCount"`;
+
+/** The joins TASK_COLUMNS reads from; the creator always exists, the assignee may not. */
+const TASK_USER_JOINS = `INNER JOIN users uc ON t.created_by = uc.id
+  LEFT JOIN users ua ON t.assignee_id = ua.id`;
+
 export class PostgresTasksRepository implements TasksRepository {
+  /** One task by id, with no membership check: for rows this repository has just written. */
+  private async findById(taskId: string): Promise<TaskWithUsersRow | null> {
+    const result = await query<TaskWithUsersRow>(
+      `SELECT ${TASK_COLUMNS} FROM tasks t ${TASK_USER_JOINS} WHERE t.id = $1`,
+      [taskId],
+    );
+    return result.rows[0] ?? null;
+  }
+
   async isProjectMember(projectId: string, userId: string): Promise<boolean> {
     const result = await query<{ count: number }>(
       `SELECT COUNT(*)::int AS count FROM project_members WHERE project_id = $1 AND user_id = $2`,
@@ -156,40 +178,17 @@ export class PostgresTasksRepository implements TasksRepository {
     const taskId = insertResult.rows[0]?.id;
     if (!taskId) throw new Error('Failed to insert task');
 
-    const fullTask = await query<TaskWithUsersRow>(
-      `SELECT 
-         t.id, t.project_id AS "projectId", t.title, t.description, t.status, t.priority,
-         t.due_date AS "dueDate", t.assignee_id AS "assigneeId", t.created_by AS "createdBy",
-         t.completed_at AS "completedAt", t.created_at AS "createdAt", t.updated_at AS "updatedAt",
-         ua.name AS "assigneeName",
-         uc.name AS "createdByName",
-         (SELECT COUNT(*)::int FROM task_comments c WHERE c.task_id = t.id) AS "commentCount"
-       FROM tasks t
-       INNER JOIN users uc ON t.created_by = uc.id
-       LEFT JOIN users ua ON t.assignee_id = ua.id
-       WHERE t.id = $1`,
-      [taskId],
-    );
-
-    const row = fullTask.rows[0];
+    const row = await this.findById(taskId);
     if (!row) throw new Error('Failed to retrieve created task');
     return row;
   }
 
   async getTaskByIdAndUser(taskId: string, userId: string): Promise<TaskWithUsersRow | null> {
     const result = await query<TaskWithUsersRow>(
-      `SELECT 
-         t.id, t.project_id AS "projectId", t.title, t.description, t.status, t.priority,
-         t.due_date AS "dueDate", t.assignee_id AS "assigneeId", t.created_by AS "createdBy",
-         t.completed_at AS "completedAt", t.created_at AS "createdAt", t.updated_at AS "updatedAt",
-         ua.name AS "assigneeName",
-         uc.name AS "createdByName",
-         (SELECT COUNT(*)::int FROM task_comments c WHERE c.task_id = t.id) AS "commentCount",
-         pm.role AS "callerRole"
+      `SELECT ${TASK_COLUMNS}, pm.role AS "callerRole"
        FROM tasks t
        INNER JOIN project_members pm ON t.project_id = pm.project_id AND pm.user_id = $2
-       INNER JOIN users uc ON t.created_by = uc.id
-       LEFT JOIN users ua ON t.assignee_id = ua.id
+       ${TASK_USER_JOINS}
        WHERE t.id = $1`,
       [taskId, userId],
     );
@@ -254,22 +253,7 @@ export class PostgresTasksRepository implements TasksRepository {
       return null;
     }
 
-    const fullTask = await query<TaskWithUsersRow>(
-      `SELECT 
-         t.id, t.project_id AS "projectId", t.title, t.description, t.status, t.priority,
-         t.due_date AS "dueDate", t.assignee_id AS "assigneeId", t.created_by AS "createdBy",
-         t.completed_at AS "completedAt", t.created_at AS "createdAt", t.updated_at AS "updatedAt",
-         ua.name AS "assigneeName",
-         uc.name AS "createdByName",
-         (SELECT COUNT(*)::int FROM task_comments c WHERE c.task_id = t.id) AS "commentCount"
-       FROM tasks t
-       INNER JOIN users uc ON t.created_by = uc.id
-       LEFT JOIN users ua ON t.assignee_id = ua.id
-       WHERE t.id = $1`,
-      [taskId],
-    );
-
-    return fullTask.rows[0] ?? null;
+    return this.findById(taskId);
   }
 
   async deleteTask(taskId: string): Promise<boolean> {
@@ -386,17 +370,9 @@ export class PostgresTasksRepository implements TasksRepository {
     const limitPlaceholder = `$${params.length}`;
 
     const sql = `
-      SELECT 
-        t.id, t.project_id AS "projectId", t.title, t.description, t.status, t.priority,
-        t.due_date AS "dueDate", t.assignee_id AS "assigneeId", t.created_by AS "createdBy",
-        t.completed_at AS "completedAt", t.created_at AS "createdAt", t.updated_at AS "updatedAt",
-        ua.name AS "assigneeName",
-        uc.name AS "createdByName",
-        (SELECT COUNT(*)::int FROM task_comments c WHERE c.task_id = t.id) AS "commentCount",
-        ${cursorColumn(sortColumn)}
+      SELECT ${TASK_COLUMNS}, ${cursorColumn(sortColumn)}
       FROM tasks t
-      INNER JOIN users uc ON t.created_by = uc.id
-      LEFT JOIN users ua ON t.assignee_id = ua.id
+      ${TASK_USER_JOINS}
       WHERE ${whereConditions.join(' AND ')}
       ${orderByClause}
       LIMIT ${limitPlaceholder}

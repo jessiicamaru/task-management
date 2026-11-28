@@ -166,15 +166,17 @@ export class ProjectsService {
       throw new NotFoundError('Member not found', 'not_found');
     }
 
+    // Permission before state (#141): an admin may not remove an owner at all, so answering that
+    // the owner is the last one (409) would describe a rule they cannot act on.
+    if (!isSelf && callerRole === 'admin' && (target.role === 'owner' || target.role === 'admin')) {
+      throw new ForbiddenError('Admins cannot remove other admins or owners', 'forbidden');
+    }
+
     if (target.role === 'owner') {
       const ownerCount = await this.repository.countOwners(projectId);
       if (ownerCount <= 1) {
         throw new ConflictError('Cannot remove the last owner of a project', 'last_owner');
       }
-    }
-
-    if (!isSelf && callerRole === 'admin' && (target.role === 'owner' || target.role === 'admin')) {
-      throw new ForbiddenError('Admins cannot remove other admins or owners', 'forbidden');
     }
 
     return this.repository.removeMember(projectId, targetUserId);

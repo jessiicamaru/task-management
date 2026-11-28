@@ -2,7 +2,13 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 import { testApp } from '../../helpers/app.js';
 import { authedRequest, registerUser, type TestUser } from '../../helpers/auth.js';
-import { addMember, makeProject, makeTask, type TestTask } from '../../helpers/factories.js';
+import {
+  addMember,
+  makeProject,
+  makeTask,
+  type TestProject,
+  type TestTask,
+} from '../../helpers/factories.js';
 import { expectError, expectStatus } from '../../helpers/http.js';
 
 const app = testApp();
@@ -13,6 +19,7 @@ let other: TestUser;
 let viewer: TestUser;
 let outsider: TestUser;
 let task: TestTask;
+let project: TestProject;
 
 beforeAll(async () => {
   [owner, admin, author, other, viewer, outsider] = await Promise.all([
@@ -23,7 +30,7 @@ beforeAll(async () => {
     registerUser(app, { name: 'Viewer' }),
     registerUser(app, { name: 'Outsider' }),
   ]);
-  const project = await makeProject(app, owner);
+  project = await makeProject(app, owner);
   await addMember(app, owner, project, admin, 'admin');
   await addMember(app, owner, project, author, 'member');
   await addMember(app, owner, project, other, 'member');
@@ -72,7 +79,7 @@ describe('comments', () => {
     expectError(
       await as(who()).patch(`/api/v1/comments/${c.id}`).send({ body: 'rewritten' }),
       403,
-      'insufficient_permissions',
+      'forbidden',
     );
   });
 
@@ -85,18 +92,33 @@ describe('comments', () => {
   it('does not let another member delete it', async () => {
     const c = await comment();
 
-    expectError(
-      await as(other).delete(`/api/v1/comments/${c.id}`),
-      403,
-      'insufficient_permissions',
+    expectError(await as(other).delete(`/api/v1/comments/${c.id}`), 403, 'forbidden');
+  });
+
+  it('does not let a member demoted to viewer edit their comment, but lets them delete it', async () => {
+    const demoted = await registerUser(app, { name: 'Demoted' });
+    await addMember(app, owner, project, demoted, 'member');
+    const c = await comment(demoted, 'written while a member');
+    expectStatus(
+      await as(owner)
+        .patch(`/api/v1/projects/${project.id}/members/${demoted.id}`)
+        .send({ role: 'viewer' }),
+      200,
     );
+
+    expectError(
+      await as(demoted).patch(`/api/v1/comments/${c.id}`).send({ body: 'edited as a viewer' }),
+      403,
+      'forbidden',
+    );
+    expectStatus(await as(demoted).delete(`/api/v1/comments/${c.id}`), 204);
   });
 
   it('does not let a viewer comment', async () => {
     expectError(
       await as(viewer).post(`/api/v1/tasks/${task.id}/comments`).send({ body: 'hi' }),
       403,
-      'insufficient_permissions',
+      'forbidden',
     );
   });
 
