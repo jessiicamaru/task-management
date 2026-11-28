@@ -1,6 +1,8 @@
 import type { Express } from 'express';
 import { describe, expect, it } from 'vitest';
 
+import { query } from '../../../src/db/pool.js';
+import { projectsRepository } from '../../../src/modules/projects/projects.repository.js';
 import { testApp } from '../../helpers/app.js';
 import { authedRequest, registerUser, uniqueEmail, type TestUser } from '../../helpers/auth.js';
 import { withFailingWrite } from '../../helpers/db.js';
@@ -124,10 +126,12 @@ describe('project members', () => {
       409,
       'last_owner',
     );
+    // An admin may not remove an owner at all: that is a permission refusal (403), not the
+    // last-owner conflict, which only an owner can do anything about (#141).
     expectError(
       await authedRequest(app, admin).delete(`/api/v1/projects/${project.id}/members/${owner.id}`),
-      409,
-      'last_owner',
+      403,
+      'forbidden',
     );
     expect(await roleOf(owner, project, owner)).toBe('owner');
   });
@@ -177,6 +181,27 @@ describe('project members', () => {
 
     expect(await roleOf(owner, project, owner)).toBe('owner');
     expect(await roleOf(owner, project, member)).toBe('member');
+    const detail = expectStatus(
+      await authedRequest(app, owner).get(`/api/v1/projects/${project.id}`),
+      200,
+    );
+    expect(detail.body.project.ownerId).toBe(owner.id);
+  });
+
+  it('leaves the project untouched when the new owner left just before the transfer ran', async () => {
+    const { owner, member, project } = await team(app);
+    // The service checked membership; then the member left. Run the repository step as it would
+    // run after that race.
+    await query('DELETE FROM project_members WHERE project_id = $1 AND user_id = $2', [
+      project.id,
+      member.id,
+    ]);
+
+    await expect(
+      projectsRepository.transferOwnership(project.id, owner.id, member.id),
+    ).rejects.toMatchObject({ statusCode: 404, code: 'not_found' });
+
+    expect(await roleOf(owner, project, owner)).toBe('owner');
     const detail = expectStatus(
       await authedRequest(app, owner).get(`/api/v1/projects/${project.id}`),
       200,

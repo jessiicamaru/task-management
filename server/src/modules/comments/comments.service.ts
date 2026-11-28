@@ -38,10 +38,7 @@ export class CommentsService {
     }
 
     if (task.callerRole === 'viewer') {
-      throw new ForbiddenError(
-        'Insufficient permissions to comment on tasks',
-        'insufficient_permissions',
-      );
+      throw new ForbiddenError('Insufficient permissions to comment on tasks', 'forbidden');
     }
 
     return this.repo.createComment(taskId, userId, input.body);
@@ -58,10 +55,13 @@ export class CommentsService {
     }
 
     if (comment.authorId !== userId) {
-      throw new ForbiddenError(
-        'Only the comment author can edit this comment',
-        'insufficient_permissions',
-      );
+      throw new ForbiddenError('Only the comment author can edit this comment', 'forbidden');
+    }
+
+    // A viewer is read-only, including a member demoted to viewer after writing (#142). Deleting
+    // their own comment stays allowed, so they can still withdraw what they wrote.
+    if (comment.callerRole === 'viewer') {
+      throw new ForbiddenError('Viewers cannot edit comments', 'forbidden');
     }
 
     return this.repo.updateComment(commentId, input.body);
@@ -77,10 +77,7 @@ export class CommentsService {
     const isProjectAdmin = comment.callerRole === 'admin' || comment.callerRole === 'owner';
 
     if (!isAuthor && !isProjectAdmin) {
-      throw new ForbiddenError(
-        'Insufficient permissions to delete this comment',
-        'insufficient_permissions',
-      );
+      throw new ForbiddenError('Insufficient permissions to delete this comment', 'forbidden');
     }
 
     await this.repo.deleteComment(commentId);
