@@ -98,6 +98,55 @@ describe('TaskComments', () => {
     expect(screen.queryByRole('listitem', { name: 'Comment sending' })).not.toBeInTheDocument();
   });
 
+  it('keeps a comment posted while the thread is still loading', async () => {
+    // Seen on the deployed e2e: the drawer's first GET left before the POST and answered after
+    // it, with the thread as it was before the comment existed. The append had nothing to append
+    // to, and nothing fetched the thread again, so the comment vanished until a reload.
+    let posted: Comment | null = null;
+    let answerFirstLoad: () => void = () => {};
+    const firstLoad = new Promise<void>((resolve) => (answerFirstLoad = resolve));
+    let loads = 0;
+    const member: ProjectRole = 'member';
+    mockApi([
+      {
+        method: 'POST',
+        path: /^\/tasks\/t1\/comments$/,
+        reply: ({ body }) => {
+          posted = comment('c9', 'u1', 'Ada', { body: (body as { body: string }).body });
+          return { status: 201, body: { comment: posted } };
+        },
+      },
+      {
+        path: /^\/tasks\/t1\/comments$/,
+        reply: async () => {
+          loads += 1;
+          if (loads === 1) {
+            const before: Comment[] = [];
+            await firstLoad;
+            return { body: page(before) };
+          }
+          return { body: page(posted ? [posted] : []) };
+        },
+      },
+    ]);
+    render(
+      <Providers>
+        <TaskComments taskId="t1" projectId="p1" role={member} user={me} />
+      </Providers>,
+    );
+
+    fireEvent.change(composer(), { target: { value: 'Deployed and checked.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Post comment' }));
+    await waitFor(() => expect(posted).not.toBeNull());
+    await act(async () => {
+      answerFirstLoad();
+      await firstLoad;
+    });
+
+    const shown = await screen.findByRole('listitem', { name: 'Comment by Ada' });
+    expect(within(shown).getByText('Deployed and checked.')).toBeInTheDocument();
+  });
+
   it('keeps a failed comment on screen with a retry, and never loses the text', async () => {
     let attempts = 0;
     const api = renderComments(
