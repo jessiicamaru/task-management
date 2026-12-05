@@ -88,7 +88,14 @@ test('the deployed site and API work together, end to end', async ({ page, reque
       await page.getByRole('link', { name: 'Verify the deploy' }).click();
       const drawer = page.getByRole('dialog');
       await drawer.getByLabel('Add a comment').fill('Deployed and checked.');
+      // The drawer shows the comment before the server has answered. Wait for the POST itself, or
+      // the reload below can cancel it: over a real network it is still in flight (seen on the
+      // first production run, where the reloaded drawer had no comment).
+      const posted = page.waitForResponse(
+        (res) => res.request().method() === 'POST' && /\/tasks\/[^/]+\/comments$/.test(res.url()),
+      );
       await drawer.getByRole('button', { name: 'Post comment' }).click();
+      expect((await posted).status(), 'the comment reached the API').toBe(201);
       await expect(drawer.getByText('Deployed and checked.')).toBeVisible();
     });
 
