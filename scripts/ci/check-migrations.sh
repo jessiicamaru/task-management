@@ -7,13 +7,18 @@
 #   - a new migration's timestamp must be later than every migration on the base branch, so two
 #     pull requests cannot interleave the history.
 #
-# A fix to a shipped migration is a new migration. There is no override on purpose.
+# A fix to a shipped migration is a new migration. The one exception is a migration that never
+# applied in production: a broken one fails the deploy before it is recorded (#45), and a fix
+# written after it would never run, because the broken one runs first. Such a migration may be
+# deleted when its name is listed in scripts/ci/withdrawn-migrations.txt, with the evidence that
+# production never applied it. The list is reviewed like code; there is no other override.
 #
 #   scripts/ci/check-migrations.sh [base-ref]        # default: origin/main
 set -eu
 
 BASE="${1:-origin/main}"
 DIR="server/migrations"
+WITHDRAWN="$(dirname "$0")/withdrawn-migrations.txt"
 
 git rev-parse --verify --quiet "$BASE^{commit}" > /dev/null || {
   echo "base $BASE not found (fetch it first: git fetch origin main)" >&2
@@ -24,6 +29,10 @@ failed=0
 fail() {
   echo "FAIL: $*" >&2
   failed=1
+}
+
+withdrawn() {
+  [ -f "$WITHDRAWN" ] && grep -Eq "^$(basename "$1")([[:space:]]|\$)" "$WITHDRAWN"
 }
 
 # Name, status: every change under the migrations directory since the merge base.
@@ -37,7 +46,9 @@ if [ -z "$changes" ]; then
   exit 0
 fi
 
-echo "$changes" | while IFS="$(printf '\t')" read -r status path renamed; do
+# Read from a here-document, not a pipe: a pipe would run the loop in a subshell, where `failed`
+# is lost, and the check would print FAIL and still exit 0 (as it did until #45).
+while IFS="$(printf '\t')" read -r status path renamed; do
   name=${renamed:-$path}
   case "$status" in
     A)
@@ -51,10 +62,18 @@ echo "$changes" | while IFS="$(printf '\t')" read -r status path renamed; do
       fi
       ;;
     M) fail "$path was modified; shipped migrations are append-only, write a new one instead" ;;
-    D) fail "$path was deleted; shipped migrations are append-only" ;;
+    D)
+      if withdrawn "$path"; then
+        echo "ok    withdrawn $path (listed in $WITHDRAWN)"
+      else
+        fail "$path was deleted; shipped migrations are append-only (unless production never applied it: see $WITHDRAWN)"
+      fi
+      ;;
     R*) fail "$path was renamed to $renamed; node-pg-migrate identifies a migration by its name" ;;
     *) fail "$path: unexpected change ($status)" ;;
   esac
-done
+done << EOF
+$changes
+EOF
+
 exit "$failed"
-}
