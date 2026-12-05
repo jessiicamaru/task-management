@@ -101,7 +101,8 @@ npm run dev                 # http://localhost:5173
 ## API
 
 Every endpoint, from the OpenAPI document. Requests under `/api/v1` other than `auth` need
-`Authorization: Bearer <accessToken>`. The full reference, with request and response schemas, is
+`Authorization: Bearer <accessToken>`. `cookie` means the HttpOnly refresh-token cookie that login
+sets (#152): the refresh token never appears in a response body. The full reference, with request and response schemas, is
 [`server/openapi.json`](server/openapi.json), served at `/api/v1/docs`.
 `server/tests/unit/readme-endpoints.test.ts` fails when this table and the API disagree.
 
@@ -110,9 +111,9 @@ Every endpoint, from the OpenAPI document. Requests under `/api/v1` other than `
 | GET | `/healthz` | – | Liveness |
 | GET | `/readyz` | – | Readiness: the database answers |
 | POST | `/api/v1/auth/register` | – | Register |
-| POST | `/api/v1/auth/login` | – | Log in: access and refresh tokens |
-| POST | `/api/v1/auth/refresh` | – | Rotate the refresh token |
-| POST | `/api/v1/auth/logout` | – | Revoke the refresh token |
+| POST | `/api/v1/auth/login` | – | Log in: access token, and the refresh token as a cookie |
+| POST | `/api/v1/auth/refresh` | cookie | Rotate the refresh token |
+| POST | `/api/v1/auth/logout` | cookie | Revoke the refresh token and clear the cookie |
 | GET | `/api/v1/auth/me` | bearer | The current user |
 | GET | `/api/v1/projects` | bearer | My projects, paged |
 | POST | `/api/v1/projects` | bearer | Create a project |
@@ -144,8 +145,8 @@ Errors share one shape, `{ "error": { "code", "message", "details", "requestId" 
 
 ```mermaid
 flowchart LR
-    user[Browser] -->|static assets| static[Render Static Site<br/>React SPA]
-    static -->|REST + Bearer JWT| proxy[Render proxy<br/>TLS termination]
+    user[Browser] -->|one origin: assets, and /api/* with<br/>Bearer JWT + HttpOnly refresh cookie| static[Render Static Site<br/>React SPA]
+    static -->|/api/* rewrite| proxy[Render proxy<br/>TLS termination]
     proxy --> api[Web service<br/>Node 22 + Express 5<br/>Docker image from GHCR]
     api -->|private network, TLS| db[(Managed PostgreSQL 16)]
 
@@ -156,6 +157,10 @@ flowchart LR
     gha -->|deploy web: build at the same commit| static
     gha -.->|smoke test + browser journey on the live URLs| static
 ```
+
+The browser only ever talks to the static site's origin: it proxies `/api/*` to the API, so the
+refresh token can be a first-party `SameSite=Strict` HttpOnly cookie
+([ADR 0008](docs/adr/0008-refresh-token-httponly-cookie.md)).
 
 The API is a container image built once and promoted: CI builds it on every pull request and
 starts it against a real PostgreSQL; a merge to `main` publishes it with an immutable `sha-` tag;

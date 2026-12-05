@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import * as password from '../../../src/modules/auth/password.js';
 import { testApp } from '../../helpers/app.js';
-import { registerUser, uniqueEmail } from '../../helpers/auth.js';
+import { refreshCookie, registerUser, uniqueEmail } from '../../helpers/auth.js';
 import { expectError, expectStatus } from '../../helpers/http.js';
 
 type PasswordModule = typeof password;
@@ -63,7 +63,7 @@ describe('separate auth limits', () => {
       request(app)
         .post('/api/v1/auth/refresh')
         .set('X-Forwarded-For', address)
-        .send({ refreshToken }),
+        .set('Cookie', refreshCookie(refreshToken)),
     register: () =>
       request(app)
         .post('/api/v1/auth/register')

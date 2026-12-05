@@ -6,7 +6,7 @@ import { useAuth } from './session';
 import { Providers } from '../../app/providers';
 import { request } from '../../lib/api-client';
 import { makeUser } from '../../test/msw/fixtures';
-import { API, apiError, REFRESH_TOKEN_KEY } from '../../test/msw/handlers';
+import { API, apiError, cookieJar, SESSION_HINT_KEY } from '../../test/msw/handlers';
 import { setupMswServer } from '../../test/msw/server';
 
 const server = setupMswServer();
@@ -20,7 +20,8 @@ const server = setupMswServer();
  */
 describe('silent refresh', () => {
   it('turns three concurrent 401 token_expired into exactly one POST /auth/refresh', async () => {
-    localStorage.setItem(REFRESH_TOKEN_KEY, 'rt_0');
+    localStorage.setItem(SESSION_HINT_KEY, '1');
+    cookieJar.refresh = 'rt_0';
     const refreshesPresented: string[] = [];
     let current = 0;
     // Access tokens numbered below this have expired.
@@ -28,18 +29,16 @@ describe('silent refresh', () => {
 
     server.use(
       http.post(`${API}/auth/refresh`, async ({ request: req }) => {
-        const { refreshToken } = (await req.json()) as { refreshToken: string };
+        // Read when the request is sent, as the browser attaches the cookie.
+        const refreshToken = cookieJar.sent(req) ?? '';
         refreshesPresented.push(refreshToken);
         // A replayed refresh token is theft: the server revokes the family and answers 401.
         if (refreshToken !== `rt_${current}`) return apiError(401, 'invalid_token');
         // Slow enough that all three expired requests are waiting on it at once.
         await new Promise((resolve) => setTimeout(resolve, 30));
         current += 1;
-        return HttpResponse.json({
-          accessToken: `at_${current}`,
-          refreshToken: `rt_${current}`,
-          expiresIn: 900,
-        });
+        cookieJar.set(req, `rt_${current}`);
+        return HttpResponse.json({ accessToken: `at_${current}`, expiresIn: 900 });
       }),
       http.get(`${API}/auth/me`, () => HttpResponse.json({ user: makeUser() })),
       http.get(`${API}/projects`, ({ request: req }) => {

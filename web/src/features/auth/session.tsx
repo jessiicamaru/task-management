@@ -32,7 +32,34 @@ export interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-const REFRESH_TOKEN_STORAGE_KEY = 'tm_refresh_token';
+/**
+ * The refresh token is an HttpOnly cookie (#152): script never sees it, the browser sends it to
+ * /api/v1/auth/* and stores the rotated one. What is kept here is only a hint that a session may
+ * exist, so a visitor who never signed in does not send a refresh that can only fail. It is not a
+ * credential: forging it costs one 401.
+ */
+const SESSION_HINT_KEY = 'tm_session';
+/** Where the refresh token lived before #152. Removed on load; never written again. */
+const LEGACY_REFRESH_TOKEN_KEY = 'tm_refresh_token';
+
+function hasSessionHint(): boolean {
+  try {
+    return localStorage.getItem(SESSION_HINT_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** The cookie only travels when the request asks for it: the API is another origin locally. */
+const WITH_COOKIE = { credentials: 'include' } as const;
+
+function storage(action: (s: Storage) => void): void {
+  try {
+    action(localStorage);
+  } catch {
+    // Storage can be unavailable (private mode, quota); the hint is an optimisation only.
+  }
+}
 
 // In-memory access token storage (never written to localStorage or sessionStorage)
 let inMemoryAccessToken: string | null = null;
@@ -40,10 +67,10 @@ let singleFlightRefreshPromise: Promise<string | null> | null = null;
 
 /**
  * Refreshes are serialised across every tab of the app, not only within one (#138). Refresh tokens
- * rotate, and presenting one that was already used revokes the whole family (#21): two tabs that
- * start together and both send the stored token would sign the user out everywhere. Inside the lock
- * a tab reads the token again, so it presents the one the previous tab just stored, never the one
- * that tab already spent. Browsers without the Web Locks API keep per-tab single flight only.
+ * rotate, and presenting one that was already used revokes the whole family (#21). The cookie is
+ * shared by every tab, so two tabs refreshing at once would both send the same token and sign the
+ * user out everywhere. Inside the lock, the browser attaches the cookie the previous tab's refresh
+ * just rotated. Browsers without the Web Locks API keep per-tab single flight only.
  */
 const REFRESH_LOCK = 'tm-refresh';
 function withRefreshLock<T>(work: () => Promise<T>): Promise<T> {
@@ -75,43 +102,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     inMemoryAccessToken = null;
     setUser(null);
     setStatus('unauthenticated');
-    try {
-      localStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY);
-    } catch {
-      // Ignore storage errors
-    }
+    storage((s) => s.removeItem(SESSION_HINT_KEY));
     queryClient.clear();
   }, [queryClient]);
 
   // Single-flight silent refresh: one at a time in this tab, and across tabs through the lock.
   // Resolves to the new access token, or null when the server ended the session (401). Any other
-  // failure is thrown, and the stored refresh token is kept: a network blip, a restarting API or a
-  // rate limit must not sign the user out (#138).
+  // failure is thrown, and the session hint is kept: a network blip, a restarting API or a rate
+  // limit must not sign the user out (#138).
   const performSilentRefresh = useCallback(async (): Promise<string | null> => {
     if (singleFlightRefreshPromise) {
       return singleFlightRefreshPromise;
     }
 
     singleFlightRefreshPromise = withRefreshLock(async () => {
-      // Read inside the lock: another tab may have rotated the token while this one waited.
-      const storedRefreshToken = localStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
-      if (!storedRefreshToken) {
-        clearSession();
-        return null;
-      }
       try {
-        const response = await request<{
-          accessToken: string;
-          expiresIn: number;
-          refreshToken: string;
-        }>('/api/v1/auth/refresh', {
-          method: 'POST',
-          body: { refreshToken: storedRefreshToken },
-          auth: false,
-        });
+        // No body: the browser sends the refresh cookie and stores the rotated one.
+        const response = await request<{ accessToken: string; expiresIn: number }>(
+          '/api/v1/auth/refresh',
+          { method: 'POST', auth: false, ...WITH_COOKIE },
+        );
 
         inMemoryAccessToken = response.accessToken;
-        localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, response.refreshToken);
         return response.accessToken;
       } catch (error) {
         if (sessionEnded(error)) {
@@ -171,8 +183,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let isMounted = true;
 
     async function bootstrap() {
-      const storedRefreshToken = localStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
-      if (!storedRefreshToken) {
+      // A token stored by a build before #152 is a readable credential: drop it. Its session ends
+      // (sign in once more), which is the transition chosen in ADR 0008.
+      storage((s) => s.removeItem(LEGACY_REFRESH_TOKEN_KEY));
+      if (!hasSessionHint()) {
         if (isMounted) setStatus('unauthenticated');
         return;
       }
@@ -199,8 +213,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (sessionEnded(error)) {
           clearSession();
         } else {
-          // The API could not be reached or failed: start signed out, but keep the stored refresh
-          // token, so the next load (once the API answers) restores the session.
+          // The API could not be reached or failed: start signed out, but keep the cookie and the
+          // hint, so the next load (once the API answers) restores the session.
           inMemoryAccessToken = null;
           setStatus('unauthenticated');
         }
@@ -215,23 +229,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [clearSession, performSilentRefresh]);
 
   const login = async (credentials: { email: string; password: string }) => {
-    const response = await request<{
-      accessToken: string;
-      expiresIn: number;
-      refreshToken: string;
-      user: User;
-    }>('/api/v1/auth/login', {
-      method: 'POST',
-      body: credentials,
-      auth: false,
-    });
+    // The response sets the refresh cookie; the body carries only the access token and the user.
+    const response = await request<{ accessToken: string; expiresIn: number; user: User }>(
+      '/api/v1/auth/login',
+      { method: 'POST', body: credentials, auth: false, ...WITH_COOKIE },
+    );
 
     inMemoryAccessToken = response.accessToken;
-    try {
-      localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, response.refreshToken);
-    } catch {
-      // Ignore storage errors
-    }
+    storage((s) => s.setItem(SESSION_HINT_KEY, '1'));
 
     setUser(response.user);
     setStatus('authenticated');
@@ -248,15 +253,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const logout = async () => {
-    const storedRefreshToken = localStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
     try {
-      if (storedRefreshToken) {
-        await request('/api/v1/auth/logout', {
-          method: 'POST',
-          body: { refreshToken: storedRefreshToken },
-          auth: inMemoryAccessToken ?? undefined,
-        });
-      }
+      // Revokes the token in the cookie and clears the cookie.
+      await request('/api/v1/auth/logout', {
+        method: 'POST',
+        auth: inMemoryAccessToken ?? undefined,
+        ...WITH_COOKIE,
+      });
     } catch {
       // Ignore logout errors on network failure
     } finally {

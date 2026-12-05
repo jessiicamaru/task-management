@@ -10,9 +10,7 @@ import { appVersion } from '../config/version.js';
 import {
   authSessionSchema,
   loginSchema,
-  logoutSchema,
   publicUserSchema,
-  refreshSchema,
   registerSchema,
   tokenPairSchema,
 } from '../modules/auth/auth.schema.js';
@@ -95,7 +93,18 @@ interface Operation {
   /** Success status → body schema, or `null` for no content. */
   success: [status: number, description: string, body: z.ZodType | null];
   errors: ErrorStatus[];
+  /** Per-operation wording where the shared description would mislead. */
+  errorDescriptions?: Partial<Record<ErrorStatus, string>>;
+  /** What the success response does to the refresh-token cookie (#152). */
+  setsCookie?: string;
+  /** Authenticated by the refresh-token cookie instead of a bearer token. */
+  cookieAuth?: boolean;
 }
+
+const REFRESH_COOKIE_NOTE =
+  '`tm_refresh`: HttpOnly; SameSite=Strict; Path=/api/v1/auth; Secure in production.';
+const ORIGIN_403 =
+  'The request’s `Origin` is not in `CORS_ORIGINS` (`origin_not_allowed`): a cross-site request is refused before any token is read';
 
 const json = (schema: z.ZodType) => ({ content: { 'application/json': { schema } } });
 
@@ -120,6 +129,13 @@ function operationId(summary: string): string {
 /** Builds the document. Pure: the same input schemas always produce the same output. */
 export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generateDocument']> {
   const registry = new OpenAPIRegistry();
+
+  registry.registerComponent('securitySchemes', 'refreshCookie', {
+    type: 'apiKey',
+    in: 'cookie',
+    name: 'tm_refresh',
+    description: `The refresh token, set by \`POST /auth/login\` and rotated by \`POST /auth/refresh\`. ${REFRESH_COOKIE_NOTE} Script cannot read it; the browser sends it.`,
+  });
 
   registry.registerComponent('securitySchemes', 'bearerAuth', {
     type: 'http',
@@ -200,11 +216,14 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
       path: `${API}/auth/login`,
       tag: 'Auth',
       summary: 'Log in',
-      description: 'Returns an access token and a single-use refresh token.',
+      description:
+        'Returns an access token in the body and sets the single-use refresh token as an HttpOnly cookie. The body never carries the refresh token.',
       public: true,
       body: loginSchema,
       success: [200, 'Signed in', AuthSession],
-      errors: [400, 401, 422, 429],
+      errors: [400, 401, 403, 422, 429],
+      errorDescriptions: { 403: ORIGIN_403 },
+      setsCookie: `Sets the refresh token. ${REFRESH_COOKIE_NOTE} \`Max-Age\` is \`JWT_REFRESH_TTL\`.`,
     },
     {
       method: 'post',
@@ -212,11 +231,15 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
       tag: 'Auth',
       summary: 'Rotate the refresh token',
       description:
-        'Exchanges a refresh token for a new pair. The old refresh token is spent; presenting it again revokes its whole family.',
-      public: true,
-      body: refreshSchema,
-      success: [200, 'New token pair', TokenPair],
-      errors: [400, 401, 422, 429],
+        'Exchanges the refresh-token cookie for a new access token and a new cookie. No body. The old refresh token is spent; presenting it again revokes its whole family. A 401 also clears the cookie.',
+      cookieAuth: true,
+      success: [200, 'New access token', TokenPair],
+      errors: [401, 403, 429],
+      errorDescriptions: {
+        401: 'No refresh-token cookie, or it is invalid, expired or reused (the cookie is cleared)',
+        403: ORIGIN_403,
+      },
+      setsCookie: `Sets the rotated refresh token. ${REFRESH_COOKIE_NOTE}`,
     },
     {
       method: 'post',
@@ -224,11 +247,12 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
       tag: 'Auth',
       summary: 'Log out',
       description:
-        'Revokes the given refresh token. **The access token is not invalidated**: it stays valid until it expires (`JWT_ACCESS_TTL`), so clients must discard it.',
-      public: true,
-      body: logoutSchema,
+        'Revokes the refresh token in the cookie, if any, and clears the cookie. **The access token is not invalidated**: it stays valid until it expires (`JWT_ACCESS_TTL`), so clients must discard it.',
+      cookieAuth: true,
       success: [204, 'Logged out', null],
-      errors: [400, 422, 429],
+      errors: [403, 429],
+      errorDescriptions: { 403: ORIGIN_403 },
+      setsCookie: 'Clears the refresh-token cookie (`Max-Age=0`, expired).',
     },
     {
       method: 'get',
@@ -479,11 +503,21 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
 
   for (const op of operations) {
     const [status, description, body] = op.success;
+    const headers = op.setsCookie
+      ? {
+          headers: {
+            'Set-Cookie': { description: op.setsCookie, schema: { type: 'string' as const } },
+          },
+        }
+      : {};
     const responses: RouteConfig['responses'] = {
-      [status]: body ? { description, ...json(body) } : { description },
+      [status]: body ? { description, ...headers, ...json(body) } : { description, ...headers },
     };
     for (const code of op.errors) {
-      responses[code] = { description: ERROR_DESCRIPTIONS[code], ...json(Error) };
+      responses[code] = {
+        description: op.errorDescriptions?.[code] ?? ERROR_DESCRIPTIONS[code],
+        ...json(Error),
+      };
     }
     if (op.path === '/readyz') {
       responses[503] = {
@@ -504,7 +538,11 @@ export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generate
       tags: [op.tag],
       summary: op.summary,
       ...(op.description ? { description: op.description } : {}),
-      ...(op.public ? { security: [] } : {}),
+      ...(op.cookieAuth
+        ? { security: [{ refreshCookie: [] }] }
+        : op.public
+          ? { security: [] }
+          : {}),
       request: {
         ...(op.params ? { params: op.params } : {}),
         ...(op.query ? { query: op.query } : {}),

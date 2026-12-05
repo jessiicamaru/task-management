@@ -99,8 +99,9 @@ Every variable in `server/.env.example`, as set on the API service:
 
 On the static site there are two variables:
 
-- `VITE_API_URL` = `https://task-management-api-0k2n.onrender.com`. It is inlined into the bundle
-  at **build** time, so changing it needs a rebuild, not a restart.
+- `VITE_API_URL` = `https://task-management-web-j4mh.onrender.com`, the site's **own** URL: the
+  site proxies `/api/*` to the API (#152, section 4). It is inlined into the bundle at **build**
+  time, so changing it needs a rebuild, not a restart.
 - `NODE_VERSION` = `22`.
 
 ## 3. First deploy, and what a healthy log looks like
@@ -122,20 +123,37 @@ Migrations complete!
 
 The static site's build log ends with the bundle sizes and `==> Your site is live 🎉`.
 
-## 4. The CORS / API URL pair, and Render's name suffix
+## 4. The API behind the site, CORS, and Render's name suffix
+
+The browser never talks to the API's host. The static site rewrites `/api/*` to the API, so the UI
+and the API share one origin and the refresh token can be a first-party `SameSite=Strict` cookie
+([ADR 0008](adr/0008-refresh-token-httponly-cookie.md), #152). Two `onrender.com` hosts are two
+sites, and a cookie between them would be third-party, which Safari blocks.
 
 Render appends a random suffix (`-0k2n`, `-j4mh`) when a service name is already taken on
-`onrender.com`. Both names in this project were taken, so neither service has the URL written in
-`render.yaml`'s comments. Read the real URLs from the top of each service's page, then make the
-pair agree:
+`onrender.com`. Both names in this project were taken. Read the real URLs from the top of each
+service's page, then make three values agree:
 
+- Static site: `VITE_API_URL` in `render.yaml` = the **site's** URL. The CSP's `connect-src` is
+  `'self'`.
+- Static site: the first route in `render.yaml`, `/api/*` → `https://<api>/api/*`, names the API.
 - API → *Environment* → `CORS_ORIGINS` = the static site's exact origin: `https://` included, no
-  trailing slash. Then **Save, rebuild, and deploy**, or *Manual Deploy* afterwards. With
-  auto-deploy off, *Save only* stores the value but the running process keeps the old one.
-- Static site: `VITE_API_URL` in `render.yaml` = the API's URL, and the same URL in the CSP's
-  `connect-src`.
+  trailing slash. Requests through the rewrite still carry the site's `Origin`, and login, refresh
+  and logout refuse any origin not listed (`403 origin_not_allowed`). Then **Save, rebuild, and
+  deploy**, or *Manual Deploy* afterwards. With auto-deploy off, *Save only* stores the value but
+  the running process keeps the old one.
 
-Check the pair from a terminal. The preflight must echo the site's origin:
+The post-deploy smoke test checks all three (`scripts/deploy/smoke-deployed.sh web`). By hand:
+
+```sh
+curl -s https://task-management-web-j4mh.onrender.com/api/v1/_probe/client-address
+```
+```
+{"ip":"<your public address>"}
+```
+
+The same address as from the API's own URL means the rewrite works and `TRUST_PROXY` finds the
+caller on both paths. The preflight must echo the site's origin:
 
 ```sh
 curl -s -o /dev/null -D - -X OPTIONS https://task-management-api-0k2n.onrender.com/api/v1/auth/login \
@@ -177,7 +195,7 @@ curl -sI https://task-management-web-j4mh.onrender.com/index.html | grep -i cach
 ```
 ```
 HTTP/1.1 200 OK
-content-security-policy: default-src 'self'; script-src 'self'; … connect-src 'self' https://task-management-api-0k2n.onrender.com; …
+content-security-policy: default-src 'self'; script-src 'self'; … connect-src 'self'; …
 x-frame-options: DENY
 Cache-Control: no-cache
 ```

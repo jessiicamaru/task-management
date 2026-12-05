@@ -127,10 +127,17 @@ describe('the OpenAPI document', () => {
       'GET /healthz',
       'GET /readyz',
       'POST /api/v1/auth/login',
-      'POST /api/v1/auth/logout',
-      'POST /api/v1/auth/refresh',
       'POST /api/v1/auth/register',
     ]);
+  });
+
+  it('authenticates refresh and logout by the refresh-token cookie, not a bearer token (#152)', () => {
+    const cookieOps = operations(document)
+      .filter(([, , op]) => op.security?.some((r) => 'refreshCookie' in r))
+      .map(([path, method]) => `${method.toUpperCase()} ${path}`)
+      .sort();
+
+    expect(cookieOps).toEqual(['POST /api/v1/auth/logout', 'POST /api/v1/auth/refresh']);
   });
 
   it('documents 401 and 429 on every authenticated API operation', () => {

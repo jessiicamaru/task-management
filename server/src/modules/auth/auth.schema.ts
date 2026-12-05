@@ -35,18 +35,6 @@ export const loginSchema = z.object({
 
 export type LoginInput = z.infer<typeof loginSchema>;
 
-export const refreshSchema = z.object({
-  refreshToken: z.string().min(1, 'refreshToken is required'),
-});
-
-export type RefreshInput = z.infer<typeof refreshSchema>;
-
-export const logoutSchema = z.object({
-  refreshToken: z.string().optional(),
-});
-
-export type LogoutInput = z.infer<typeof logoutSchema>;
-
 // ── Responses ────────────────────────────────────────────────────────────────────────────────────
 // Documented in the OpenAPI spec (#32) and kept type-equal to the service results by
 // tests/unit/openapi.types.test.ts.
@@ -71,7 +59,6 @@ export const publicUserSchema = userSchema.pick({
 export const tokenPairSchema = z.object({
   accessToken: z.string().describe('JWT, sent as `Authorization: Bearer <token>`'),
   expiresIn: z.number().int().describe('Access token lifetime in seconds'),
-  refreshToken: z.string().describe('Opaque, single-use: each refresh rotates it'),
 });
 
 export const authSessionSchema = tokenPairSchema.extend({ user: userSchema });

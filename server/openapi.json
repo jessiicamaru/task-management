@@ -67,6 +67,12 @@
   ],
   "components": {
     "securitySchemes": {
+      "refreshCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "tm_refresh",
+        "description": "The refresh token, set by `POST /auth/login` and rotated by `POST /auth/refresh`. `tm_refresh`: HttpOnly; SameSite=Strict; Path=/api/v1/auth; Secure in production. Script cannot read it; the browser sends it."
+      },
       "bearerAuth": {
         "type": "http",
         "scheme": "bearer",
@@ -163,10 +169,6 @@
             "type": "integer",
             "description": "Access token lifetime in seconds"
           },
-          "refreshToken": {
-            "type": "string",
-            "description": "Opaque, single-use: each refresh rotates it"
-          },
           "user": {
             "type": "object",
             "properties": {
@@ -199,7 +201,6 @@
         "required": [
           "accessToken",
           "expiresIn",
-          "refreshToken",
           "user"
         ]
       },
@@ -213,16 +214,11 @@
           "expiresIn": {
             "type": "integer",
             "description": "Access token lifetime in seconds"
-          },
-          "refreshToken": {
-            "type": "string",
-            "description": "Opaque, single-use: each refresh rotates it"
           }
         },
         "required": [
           "accessToken",
-          "expiresIn",
-          "refreshToken"
+          "expiresIn"
         ]
       },
       "ProjectWithRole": {
@@ -1146,7 +1142,7 @@
           "Auth"
         ],
         "summary": "Log in",
-        "description": "Returns an access token and a single-use refresh token.",
+        "description": "Returns an access token in the body and sets the single-use refresh token as an HttpOnly cookie. The body never carries the refresh token.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -1177,6 +1173,14 @@
         "responses": {
           "200": {
             "description": "Signed in",
+            "headers": {
+              "Set-Cookie": {
+                "description": "Sets the refresh token. `tm_refresh`: HttpOnly; SameSite=Strict; Path=/api/v1/auth; Secure in production. `Max-Age` is `JWT_REFRESH_TTL`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -1197,6 +1201,16 @@
           },
           "401": {
             "description": "Missing, expired or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request’s `Origin` is not in `CORS_ORIGINS` (`origin_not_allowed`): a cross-site request is refused before any token is read",
             "content": {
               "application/json": {
                 "schema": {
@@ -1235,30 +1249,23 @@
           "Auth"
         ],
         "summary": "Rotate the refresh token",
-        "description": "Exchanges a refresh token for a new pair. The old refresh token is spent; presenting it again revokes its whole family.",
-        "security": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "refreshToken": {
-                    "type": "string",
-                    "minLength": 1
-                  }
-                },
-                "required": [
-                  "refreshToken"
-                ]
-              }
-            }
+        "description": "Exchanges the refresh-token cookie for a new access token and a new cookie. No body. The old refresh token is spent; presenting it again revokes its whole family. A 401 also clears the cookie.",
+        "security": [
+          {
+            "refreshCookie": []
           }
-        },
+        ],
         "responses": {
           "200": {
-            "description": "New token pair",
+            "description": "New access token",
+            "headers": {
+              "Set-Cookie": {
+                "description": "Sets the rotated refresh token. `tm_refresh`: HttpOnly; SameSite=Strict; Path=/api/v1/auth; Secure in production.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -1267,18 +1274,8 @@
               }
             }
           },
-          "400": {
-            "description": "Malformed request body (invalid JSON, unsupported encoding)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
           "401": {
-            "description": "Missing, expired or invalid access token",
+            "description": "No refresh-token cookie, or it is invalid, expired or reused (the cookie is cleared)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1287,8 +1284,8 @@
               }
             }
           },
-          "422": {
-            "description": "Request validation failed; `details` names each field",
+          "403": {
+            "description": "The request’s `Origin` is not in `CORS_ORIGINS` (`origin_not_allowed`): a cross-site request is refused before any token is read",
             "content": {
               "application/json": {
                 "schema": {
@@ -1317,39 +1314,26 @@
           "Auth"
         ],
         "summary": "Log out",
-        "description": "Revokes the given refresh token. **The access token is not invalidated**: it stays valid until it expires (`JWT_ACCESS_TTL`), so clients must discard it.",
-        "security": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "refreshToken": {
-                    "type": "string"
-                  }
-                }
-              }
-            }
+        "description": "Revokes the refresh token in the cookie, if any, and clears the cookie. **The access token is not invalidated**: it stays valid until it expires (`JWT_ACCESS_TTL`), so clients must discard it.",
+        "security": [
+          {
+            "refreshCookie": []
           }
-        },
+        ],
         "responses": {
           "204": {
-            "description": "Logged out"
-          },
-          "400": {
-            "description": "Malformed request body (invalid JSON, unsupported encoding)",
-            "content": {
-              "application/json": {
+            "description": "Logged out",
+            "headers": {
+              "Set-Cookie": {
+                "description": "Clears the refresh-token cookie (`Max-Age=0`, expired).",
                 "schema": {
-                  "$ref": "#/components/schemas/Error"
+                  "type": "string"
                 }
               }
             }
           },
-          "422": {
-            "description": "Request validation failed; `details` names each field",
+          "403": {
+            "description": "The request’s `Origin` is not in `CORS_ORIGINS` (`origin_not_allowed`): a cross-site request is refused before any token is read",
             "content": {
               "application/json": {
                 "schema": {

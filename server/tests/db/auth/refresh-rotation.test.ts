@@ -4,13 +4,13 @@ import { describe, expect, it } from 'vitest';
 import { pool, query } from '../../../src/db/pool.js';
 import { hashToken } from '../../../src/modules/auth/tokens.js';
 import { testApp } from '../../helpers/app.js';
-import { registerUser } from '../../helpers/auth.js';
+import { refreshCookie, registerUser } from '../../helpers/auth.js';
 import { count, withFailingWrite } from '../../helpers/db.js';
 import { expectStatus } from '../../helpers/http.js';
 
 const app = testApp();
 const refresh = (refreshToken: string) =>
-  request(app).post('/api/v1/auth/refresh').send({ refreshToken });
+  request(app).post('/api/v1/auth/refresh').set('Cookie', refreshCookie(refreshToken));
 
 /* #139: rotation is one transaction, family revocation is indexed, and old tokens are tidied. */
 describe('refresh rotation', () => {

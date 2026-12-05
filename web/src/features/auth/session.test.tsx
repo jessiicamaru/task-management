@@ -10,7 +10,7 @@ describe('Auth Session & Single-Flight Refresh', () => {
     vi.restoreAllMocks();
   });
 
-  it('initializes with unauthenticated status when no refresh token is stored', async () => {
+  it('initializes with unauthenticated status when no session was started', async () => {
     const { result } = renderHook(() => useAuth(), {
       wrapper: ({ children }) => <Providers>{children}</Providers>,
     });
@@ -25,7 +25,7 @@ describe('Auth Session & Single-Flight Refresh', () => {
   });
 
   it('performs single-flight refresh so multiple concurrent calls trigger only 1 network request', async () => {
-    localStorage.setItem('tm_refresh_token', 'initial-refresh-token');
+    localStorage.setItem('tm_session', '1');
 
     let refreshCallCount = 0;
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -39,7 +39,6 @@ describe('Auth Session & Single-Flight Refresh', () => {
           JSON.stringify({
             accessToken: 'new-fresh-access-token',
             expiresIn: 900,
-            refreshToken: 'new-rotated-refresh-token',
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );

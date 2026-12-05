@@ -14,11 +14,16 @@
 #   - connections are capped low (about 22 in total), hence DB_POOL_MAX=5.
 #   - the filesystem is ephemeral: nothing written to disk survives a deploy or a restart.
 #
-# Two values form a pair and must be changed together (#66):
-#   - the API's CORS_ORIGINS = the static site's exact origin (set by hand, `sync: false`: applying
-#     the blueprint asks for it; until it is set the API refuses to boot in production, #47);
-#   - the static site's VITE_API_URL = the API's URL, and its CSP connect-src allows the same URL.
-# Get either wrong and the UI loads but cannot sign in; the cause shows only in the browser console.
+# How the browser reaches the API (#152): through the static site's own origin. The site rewrites
+# /api/* to the API, so the UI's requests are same-origin and the refresh token can be a
+# SameSite=Strict HttpOnly cookie, first-party in every browser (two onrender.com hosts are two
+# sites: a cookie between them is third-party, which Safari blocks). Three values follow from it:
+#   - the static site's VITE_API_URL = the static site's own URL, and its CSP connect-src is 'self';
+#   - the /api/* rewrite below points at the API's URL;
+#   - the API's CORS_ORIGINS = the static site's exact origin (set by hand, `sync: false`; until it
+#     is set the API refuses to boot in production, #47). Requests through the rewrite still carry
+#     the site's Origin, and login, refresh and logout refuse any origin not listed (CSRF, #152).
+# Get one wrong and the UI loads but cannot sign in; scripts/deploy/smoke-deployed.sh checks all three.
 # Render appends a suffix (`-0k2n`) when a service name is already taken on onrender.com, so the
 # real URLs are whatever the dashboard shows, not `<name>.onrender.com`.
 #
@@ -115,17 +120,16 @@ services:
     pullRequestPreviewsEnabled: false
     envVars:
       # Inlined into the bundle at BUILD time (#51): changing it in the dashboard does nothing until
-      # the next build. It is public, never a secret. Keep it equal to the API's URL and to
-      # connect-src in the Content-Security-Policy below.
+      # the next build. It is public, never a secret. The site's OWN URL (#152): the API is reached
+      # through the /api/* rewrite below, so the browser only ever talks to this origin.
       - key: VITE_API_URL
-        value: https://task-management-api-0k2n.onrender.com
+        value: https://task-management-web-j4mh.onrender.com
       - key: NODE_VERSION
         value: '22'
     routes:
-      # Spike for #152: serve the API under the site's own origin, so the refresh token can become
-      # a SameSite=Strict HttpOnly cookie (one site, no third-party cookie for Safari to block).
-      # Nothing uses this path yet; it exists to measure whether Render proxies an external rewrite
-      # and which client IP reaches the API through it. Rules match in order: keep it first.
+      # The API under the site's own origin (#152): Render proxies an external rewrite (measured in
+      # #161, POST and Set-Cookie included), so the refresh cookie is first-party. The API finds the
+      # real caller behind it through TRUST_PROXY (#47). Rules match in order: keep it first.
       - type: rewrite
         source: /api/*
         destination: https://task-management-api-0k2n.onrender.com/api/*
@@ -153,12 +157,12 @@ services:
       - path: /*
         name: X-Frame-Options
         value: DENY
-      # Scripts only from this origin, API calls only to the API. 'unsafe-inline' for styles is for
-      # the style attributes the UI primitives set at runtime (positioning of menus and dialogs).
+      # Scripts and API calls only to this origin: the API is behind /api/* here (#152), so nothing
+      # else needs to be reachable. 'unsafe-inline' for styles is for the style attributes the UI
+      # primitives set at runtime (positioning of menus and dialogs).
       - path: /*
         name: Content-Security-Policy
         value: >-
           default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
-          img-src 'self' data:; font-src 'self'; connect-src 'self'
-          https://task-management-api-0k2n.onrender.com; object-src 'none'; base-uri 'self';
-          form-action 'self'; frame-ancestors 'none'
+          img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none';
+          base-uri 'self'; form-action 'self'; frame-ancestors 'none'
