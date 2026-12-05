@@ -15,5 +15,11 @@
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true
   },
-  "include": ["vite.config.ts", "src/lib/env.ts", "playwright.config.ts", "e2e/**/*.ts"]
+  "include": [
+    "vite.config.ts",
+    "src/lib/env.ts",
+    "playwright.config.ts",
+    "playwright.deployed.config.ts",
+    "e2e/**/*.ts"
+  ]
 }

@@ -73,6 +73,45 @@ Both jobs are skipped until the deploy is configured. To turn them on, once:
    These are variables rather than secrets because job conditions can read variables and cannot
    read secrets.
 
+## Post-deploy browser journey (#67)
+
+After the deploy jobs, `ci` calls `.github/workflows/deployed-e2e.yml`, which also runs on demand
+and daily at 01:17 UTC. It drives the **deployed** site against the **deployed** API in Chromium
+(`web/e2e/deployed.spec.ts`): register, sign in, create a project and a task, move the task to
+in progress, comment, hard-reload the task's deep link, sign out. It fails with a named cause in
+each of these cases:
+
+- the API's `CORS_ORIGINS` does not list the site's origin, which surfaces as console errors;
+- the SPA rewrite is missing, so the reload 404s;
+- the session does not survive the reload, which goes through `POST /auth/refresh` cross-origin;
+- `/healthz` names a commit other than the one just deployed.
+
+Run it by hand from `web/`:
+
+```sh
+E2E_BASE_URL=https://task-management-web-j4mh.onrender.com E2E_API_URL=https://task-management-api-0k2n.onrender.com/api/v1 npx playwright test -c playwright.deployed.config.ts
+```
+
+**Decisions.**
+- **It runs against production.** A staging pair would double the free-plan footprint. Each run
+  makes a unique `deployed-…@e2e.test` user and deletes its project at the end, even when a step
+  failed; the project's tasks, comments and memberships go with it.
+- **It does not roll back on its own.** A failure fails the run and uploads the trace (with the
+  browser console), the screenshot and the video. A human decides, and rolls back with the rollback
+  workflow if the deploy is at fault. Revisit this once the suite has a record of passing.
+
+**Sweep of test users.** The API has no endpoint to delete a user, so the accounts stay; each is
+one row plus revoked refresh tokens. Remove them now and then from the database's shell
+(Render → the database → *Shell*, or `psql` with the external URL from an allowed IP). Projects
+must go first, because `projects.owner_id` does not cascade:
+
+```sql
+BEGIN;
+DELETE FROM projects WHERE owner_id IN (SELECT id FROM users WHERE email LIKE '%@e2e.test');
+DELETE FROM users WHERE email LIKE '%@e2e.test';
+COMMIT;
+```
+
 ## Rollback when a migration succeeded and the new code is broken
 
 Migrations run in the container entrypoint before the server starts (`docs/docker.md`). If they

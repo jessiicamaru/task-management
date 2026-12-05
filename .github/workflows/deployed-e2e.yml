@@ -1,0 +1,72 @@
+# The post-deploy journey (#67): the deployed static site against the deployed API, in a real
+# browser. web/e2e/deployed.spec.ts says what it checks and why.
+#
+# Runs:
+#   - after every deploy, called by `ci` once `deploy api` / `deploy web` succeeded;
+#   - on demand (Actions → deployed-e2e → Run workflow), without a deploy;
+#   - daily, to catch what breaks with no deploy at all: the free database's 90-day expiry, a
+#     certificate, a platform change.
+#
+# On failure it fails the run and uploads the trace (with the browser console), screenshot and
+# video. It does NOT roll back on its own: a flaky test that rolled back a good deploy would be
+# worse than no test. Roll back by hand (rollback.yml) once the trace shows the deploy is at fault.
+# Revisit automatic rollback after the suite has a record of passing reliably.
+name: deployed-e2e
+
+on:
+  workflow_call:
+    inputs:
+      expected_sha:
+        description: Commit the API must report on /healthz; empty when only the web app deployed
+        type: string
+        default: ''
+  workflow_dispatch:
+  schedule:
+    - cron: '17 1 * * *'
+
+permissions:
+  contents: read
+
+# Never two runs against production at once: they would share the rate-limit budget.
+concurrency:
+  group: deployed-e2e
+  cancel-in-progress: false
+
+jobs:
+  deployed-e2e:
+    name: deployed e2e
+    if: vars.WEB_URL != '' && vars.API_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      HUSKY: '0'
+      E2E_BASE_URL: ${{ vars.WEB_URL }}
+      E2E_API_URL: ${{ vars.API_URL }}/api/v1
+      E2E_EXPECTED_SHA: ${{ inputs.expected_sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install
+        working-directory: web
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Playwright against production
+        working-directory: web
+        run: npx playwright test -c playwright.deployed.config.ts
+
+      - name: Upload trace, screenshot, video and console log
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: deployed-e2e-results
+          path: |
+            web/test-results/
+            web/playwright-report/
+          retention-days: 14
