@@ -13,6 +13,8 @@ const baseURL = process.env.E2E_BASE_URL ?? 'http://localhost:5173';
 
 export default defineConfig({
   testDir: './e2e',
+  // The post-deploy suite runs against production, only through playwright.deployed.config.ts.
+  testIgnore: 'deployed.spec.ts',
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,

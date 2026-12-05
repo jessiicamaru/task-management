@@ -616,3 +616,16 @@ jobs:
         run: sh scripts/deploy/render-deploy.sh "${{ vars.RENDER_WEB_SERVICE_ID }}" commit "${{ github.sha }}"
       - name: Smoke test the deployed UI against the API
         run: sh scripts/deploy/smoke-deployed.sh web "${{ vars.WEB_URL }}" "${{ vars.API_URL }}"
+
+  # The browser journey against the deployed pair (#67), once whatever this commit deployed is live.
+  # The API's commit is checked only when the API was deployed by this run.
+  deployed-e2e:
+    name: deployed e2e
+    if: >-
+      always() && github.ref == 'refs/heads/main' &&
+      (needs.deploy-api.result == 'success' || needs.deploy-web.result == 'success') &&
+      needs.deploy-api.result != 'failure' && needs.deploy-web.result != 'failure'
+    needs: [deploy-api, deploy-web]
+    uses: ./.github/workflows/deployed-e2e.yml
+    with:
+      expected_sha: ${{ needs.deploy-api.result == 'success' && github.sha || '' }}
