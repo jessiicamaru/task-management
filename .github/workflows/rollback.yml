@@ -1,0 +1,61 @@
+# Roll the API back to an earlier image (#45; the procedure is in docs/deployment-render.md).
+#
+# Run it from Actions → rollback → Run workflow, with the :sha- tag to go back to (the 30 most recent
+# are kept in GHCR by `prune`). It deploys that exact image through the same script as a normal
+# deploy, then runs the same smoke test against the commit the tag was built from.
+#
+# What it does NOT undo: database migrations. The older image must work with the current schema,
+# which is why migrations are expand/contract (#11): a column is added in one release and dropped
+# only in a later one, so the previous image never sees a schema it does not understand.
+#
+# After a rollback, main is ahead of production. The next merge deploys main again, so revert or
+# fix the bad commit on main before merging anything else (roll forward).
+name: rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Image tag to deploy, e.g. sha-4fe71be
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  rollback-api:
+    name: rollback api
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment:
+      name: production
+      url: ${{ vars.API_URL }}
+    # Queues behind any deploy in progress instead of racing it.
+    concurrency:
+      group: deploy-production-api
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the tag
+        id: tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          printf '%s' "$TAG" | grep -Eq '^sha-[0-9a-f]{7}$' || { echo "::error::tag must look like sha-1234abc"; exit 1; }
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:${TAG}"
+          docker manifest inspect "$image" > /dev/null || { echo "::error::$image is not in GHCR (pruned or never published)"; exit 1; }
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "sha=${TAG#sha-}" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy ${{ steps.tag.outputs.image }}
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+        run: sh scripts/deploy/render-deploy.sh "${{ vars.RENDER_API_SERVICE_ID }}" image "${{ steps.tag.outputs.image }}"
+
+      - name: Smoke test the rolled-back API
+        env:
+          SMOKE_TEST_EMAIL: ${{ secrets.SMOKE_TEST_EMAIL }}
+          SMOKE_TEST_PASSWORD: ${{ secrets.SMOKE_TEST_PASSWORD }}
+        run: sh scripts/deploy/smoke-deployed.sh api "${{ vars.API_URL }}" "${{ steps.tag.outputs.sha }}"

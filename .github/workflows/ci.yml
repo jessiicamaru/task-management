@@ -552,3 +552,67 @@ jobs:
           package-name: ${{ github.event.repository.name }}
           package-type: container
           min-versions-to-keep: 30
+
+  # Deploy on green (#45). Render's own auto-deploy is off (render.yaml): it deploys on push, even a
+  # push whose CI failed. These jobs run only on main, only after every gate and the publish passed
+  # on the same commit, and only once the deploy is configured — the repository variables below
+  # are what turns them on, so a fork or an unconfigured clone skips them instead of failing.
+  #
+  # Repository variables (not secrets; Settings → Secrets and variables → Actions → Variables):
+  #   RENDER_API_SERVICE_ID, RENDER_WEB_SERVICE_ID   srv-… ids from each service's Settings page
+  #   API_URL, WEB_URL                               the services' onrender.com URLs
+  # Secrets, on the `production` environment: RENDER_API_KEY, SMOKE_TEST_EMAIL, SMOKE_TEST_PASSWORD.
+  #
+  # The API deploys the exact image `publish` pushed and smoke-tested (:sha-<short>), never
+  # `latest`. Rolling back is the same script with an older tag: .github/workflows/rollback.yml.
+  deploy-api:
+    name: deploy api
+    if: github.ref == 'refs/heads/main' && vars.RENDER_API_SERVICE_ID != ''
+    needs: [publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment:
+      name: production
+      url: ${{ vars.API_URL }}
+    # One deploy at a time, in merge order; a rollback queues behind it too.
+    concurrency:
+      group: deploy-production-api
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - name: Deploy ${{ needs.publish.outputs.image }}
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+        run: sh scripts/deploy/render-deploy.sh "${{ vars.RENDER_API_SERVICE_ID }}" image "${{ needs.publish.outputs.image }}"
+      - name: Smoke test the deployed API
+        env:
+          SMOKE_TEST_EMAIL: ${{ secrets.SMOKE_TEST_EMAIL }}
+          SMOKE_TEST_PASSWORD: ${{ secrets.SMOKE_TEST_PASSWORD }}
+        run: sh scripts/deploy/smoke-deployed.sh api "${{ vars.API_URL }}" "${{ github.sha }}"
+
+  # The static site builds on Render from this exact commit. It runs after the API when both
+  # changed, so the UI never goes live ahead of an API it depends on, and on its own when only web/
+  # changed (publish and deploy-api are then skipped by the path filter, which is fine).
+  deploy-web:
+    name: deploy web
+    if: >-
+      always() && github.ref == 'refs/heads/main' && vars.RENDER_WEB_SERVICE_ID != '' &&
+      needs.changes.outputs.web == 'true' && needs.ci-ok.result == 'success' &&
+      (needs.deploy-api.result == 'success' || needs.deploy-api.result == 'skipped')
+    needs: [changes, ci-ok, deploy-api]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: ${{ vars.WEB_URL }}
+    concurrency:
+      group: deploy-production-web
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - name: Deploy the static site at ${{ github.sha }}
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+        run: sh scripts/deploy/render-deploy.sh "${{ vars.RENDER_WEB_SERVICE_ID }}" commit "${{ github.sha }}"
+      - name: Smoke test the deployed UI against the API
+        run: sh scripts/deploy/smoke-deployed.sh web "${{ vars.WEB_URL }}" "${{ vars.API_URL }}"
