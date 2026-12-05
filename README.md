@@ -9,11 +9,13 @@ client and a **Node.js + PostgreSQL** API, containerized with **Docker**, gated 
 [![codeql](https://github.com/jessiicamaru/task-management/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/jessiicamaru/task-management/actions/workflows/codeql.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-> **Status:** the application, its tests, the container image and the CI pipeline are complete;
-> every merge to `main` publishes a tested image to GHCR. **It is not deployed yet**: the Render
-> configuration ([`render.yaml`](render.yaml)) is written and reviewed, and the deploy itself is the
-> remaining milestone ([M9](https://github.com/jessiicamaru/task-management/milestone/9)). A live
-> URL appears here when it exists.
+**Live:** [task-management-web-j4mh.onrender.com](https://task-management-web-j4mh.onrender.com)
+(register an account to try it) · API [`/healthz`](https://task-management-api-0k2n.onrender.com/healthz)
+· [Swagger UI](https://task-management-api-0k2n.onrender.com/api/v1/docs/)
+
+> **Cold start:** the API runs on Render's free plan and sleeps after 15 minutes without traffic.
+> The first request after that takes 30–60 seconds while it wakes. The client shows a "waking up"
+> message meanwhile. A slow first load is the platform, not a broken deployment.
 
 ## Features
 
@@ -149,8 +151,10 @@ flowchart LR
 
     dev[Developer] -->|pull request| gha[GitHub Actions]
     gha -->|lint · test · e2e · scan · smoke-test the image| gha
-    gha -->|on main: publish| ghcr[(GHCR)]
-    ghcr -.->|deploy on green, planned| api
+    gha -->|on main: publish sha- image| ghcr[(GHCR)]
+    ghcr -->|deploy api: Render API, exact sha- tag| api
+    gha -->|deploy web: build at the same commit| static
+    gha -.->|smoke test + browser journey on the live URLs| static
 ```
 
 The API is a container image built once and promoted: CI builds it on every pull request and
@@ -209,10 +213,22 @@ Coverage thresholds are enforced per area (`npm run test:coverage` in either pac
 
 ## Deployment
 
-The target is Render: a web service running the published API image, a managed PostgreSQL, and a
-static site for the web app, all described in [`render.yaml`](render.yaml). The production settings
-and why each one matters are in [docs/deployment-render.md](docs/deployment-render.md); the
-step-by-step guide is [#48](https://github.com/jessiicamaru/task-management/issues/48).
+Production runs on Render (Singapore), all of it described in [`render.yaml`](render.yaml):
+- a web service running the published API image;
+- a managed PostgreSQL 16;
+- a static site for the web app.
+
+Every merge to `main` that passes CI deploys itself, in order:
+1. publish the image;
+2. deploy the API through the Render API and wait for `live`;
+3. smoke-test it (`/healthz` must name the merged commit);
+4. build the static site at the same commit;
+5. run a Playwright journey against the live URLs.
+
+A rollback is a redeploy of an earlier `sha-` image ([`rollback.yml`](.github/workflows/rollback.yml)).
+
+[docs/deployment-render.md](docs/deployment-render.md) is the guide from an empty Render account,
+with the troubleshooting this deployment actually ran into.
 
 ## Roadmap
 
