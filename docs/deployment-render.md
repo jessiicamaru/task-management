@@ -34,13 +34,56 @@ not used.
 clients get separate rate-limit buckets, `/readyz` reports `database: ok` with SSL, and the first
 request after 20 minutes idle succeeds.
 
+## Deploy on green (#45)
+
+Render's auto-deploy is off for both services (`autoDeploy: false` in `render.yaml`), because it
+deploys on every push, including one whose CI failed. Deploys come from the `ci` workflow instead,
+after every gate passed on the same commit:
+
+- **`deploy api`** deploys the image `publish` just pushed (`ghcr.io/…:sha-<short>`, never
+  `latest`) through the Render API, then polls until the deploy is `live`. It fails on
+  `build_failed`, `update_failed` or a 15-minute timeout. After that, `scripts/deploy/smoke-deployed.sh`
+  checks three things against the real URL:
+  - `/healthz` reports **the merged commit**, which proves the new build is the one serving;
+  - `/readyz` reports `database: ok`;
+  - a login with the smoke-test account succeeds.
+- **`deploy web`** builds the static site on Render from the same commit, after the API when both
+  changed. It then checks four things:
+  - a deep link serves `index.html`, so the rewrite works;
+  - the bundle contains `API_URL`;
+  - the CSP allows `API_URL`;
+  - the API's CORS allows the site's origin.
+
+Both jobs are skipped until the deploy is configured. To turn them on, once:
+
+1. Render: *Account settings → API Keys → Create API key*.
+2. Register the smoke-test account through the deployed API or UI. Use a dedicated email and a
+   strong password, and use it for nothing else.
+3. GitHub: *Settings → Environments → production* (the first deploy creates it). Add these
+   **environment secrets**:
+   - `RENDER_API_KEY`
+   - `SMOKE_TEST_EMAIL`
+   - `SMOKE_TEST_PASSWORD`
+4. GitHub: *Settings → Secrets and variables → Actions → Variables*. Add these **repository
+   variables**:
+   - `RENDER_API_SERVICE_ID` and `RENDER_WEB_SERVICE_ID`: the `srv-…` id on each service's
+     *Settings* page;
+   - `API_URL` and `WEB_URL`: each service's `https://…onrender.com` URL.
+
+   These are variables rather than secrets because job conditions can read variables and cannot
+   read secrets.
+
 ## Rollback when a migration succeeded and the new code is broken
 
 Migrations run in the container entrypoint before the server starts (`docs/docker.md`). If they
 fail, the deploy fails and the previous instance keeps serving — nothing to do.
 
-If they **succeed** and the new code then misbehaves, redeploy the previous image (Render →
-the service → *Deploys* → previous deploy → *Rollback*). The migration stays applied: rolling back
+If they **succeed** and the new code then misbehaves, redeploy the previous image. Use *Actions →
+rollback → Run workflow* with its tag (e.g. `sha-4fe71be`): it checks the tag still exists in GHCR,
+deploys it through the same script and runs the same smoke test against that commit. Render's own
+button (the service → *Deploys* → previous deploy → *Rollback*) does the same without the checks.
+Afterwards `main` is ahead of production and the next merge deploys it again, so revert or fix the
+bad commit on `main` first. The migration stays applied: rolling back
 the code does not roll back the schema. That only works because migrations **expand before they
 contract** (`server/README.md`): the previous code must still run against the new schema. Do not run
 `migrate:down` against production to "undo" a deploy — it drops columns the rollback may still need
