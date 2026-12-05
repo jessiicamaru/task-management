@@ -6,6 +6,15 @@ import {
 import { z } from 'zod';
 
 import { errorSchema, page, paginationSchema } from './components.js';
+import {
+  ERROR_DESCRIPTIONS,
+  json,
+  named,
+  type Operation,
+  operationId,
+  ORIGIN_403,
+  REFRESH_COOKIE_NOTE,
+} from './operation.js';
 import { appVersion } from '../config/version.js';
 import {
   authSessionSchema,
@@ -66,65 +75,6 @@ export const taskPage = page(
 export const commentPage = page(commentSchema);
 
 const API = '/api/v1';
-
-type ErrorStatus = 400 | 401 | 403 | 404 | 409 | 422 | 429;
-
-const ERROR_DESCRIPTIONS: Record<ErrorStatus, string> = {
-  400: 'Malformed request body (invalid JSON, unsupported encoding)',
-  401: 'Missing, expired or invalid access token',
-  403: 'Authenticated, but the caller’s project role does not allow this',
-  404: 'Not found — also returned to non-members, so a project’s existence is not disclosed',
-  409: 'Conflicts with the current state',
-  422: 'Request validation failed; `details` names each field',
-  429: 'Rate limit exceeded; retry after the window in `RateLimit-Reset`',
-};
-
-interface Operation {
-  method: RouteConfig['method'];
-  path: string;
-  tag: string;
-  summary: string;
-  description?: string;
-  /** Public endpoints carry no bearer requirement. */
-  public?: boolean;
-  params?: z.ZodObject;
-  query?: z.ZodObject;
-  body?: z.ZodType;
-  /** Success status → body schema, or `null` for no content. */
-  success: [status: number, description: string, body: z.ZodType | null];
-  errors: ErrorStatus[];
-  /** Per-operation wording where the shared description would mislead. */
-  errorDescriptions?: Partial<Record<ErrorStatus, string>>;
-  /** What the success response does to the refresh-token cookie (#152). */
-  setsCookie?: string;
-  /** Authenticated by the refresh-token cookie instead of a bearer token. */
-  cookieAuth?: boolean;
-}
-
-const REFRESH_COOKIE_NOTE =
-  '`tm_refresh`: HttpOnly; SameSite=Strict; Path=/api/v1/auth; Secure in production.';
-const ORIGIN_403 =
-  'The request’s `Origin` is not in `CORS_ORIGINS` (`origin_not_allowed`): a cross-site request is refused before any token is read';
-
-const json = (schema: z.ZodType) => ({ content: { 'application/json': { schema } } });
-
-/**
- * Names a schema so it is emitted once under components/schemas and referenced by `$ref`. Uses
- * zod 4's native `.meta({ id })`; the library's `.openapi()` patch does not reach zod's ESM build
- * here (`zodSchema.openapi is not a function`).
- */
-const named = <Schema extends z.ZodType>(id: string, schema: Schema): Schema => schema.meta({ id });
-
-/** `Change a task’s status` → `changeTaskStatus`: stable ids for client generators. */
-function operationId(summary: string): string {
-  const words = summary
-    .replace(/[’']s\b/g, '')
-    .split(/[^A-Za-z0-9]+/)
-    .filter((w) => w && !['a', 'an', 'the'].includes(w.toLowerCase()));
-  return words
-    .map((w, i) => (i === 0 ? w.toLowerCase() : w[0]!.toUpperCase() + w.slice(1).toLowerCase()))
-    .join('');
-}
 
 /** Builds the document. Pure: the same input schemas always produce the same output. */
 export function buildOpenApiDocument(): ReturnType<OpenApiGeneratorV31['generateDocument']> {

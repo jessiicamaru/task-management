@@ -133,7 +133,7 @@ describe('the OpenAPI document', () => {
 
   it('authenticates refresh and logout by the refresh-token cookie, not a bearer token (#152)', () => {
     const cookieOps = operations(document)
-      .filter(([, , op]) => op.security?.some((r) => 'refreshCookie' in r))
+      .filter(([, , op]) => JSON.stringify(op.security ?? []).includes('"refreshCookie"'))
       .map(([path, method]) => `${method.toUpperCase()} ${path}`)
       .sort();
 
