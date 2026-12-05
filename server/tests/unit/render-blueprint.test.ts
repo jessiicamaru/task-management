@@ -115,7 +115,7 @@ describe('render.yaml', () => {
     expect(first?.destination).toMatch(/^https:\/\/[^/]+\.onrender\.com\/api\/\*$/);
     expect(rest.at(-1)).toEqual({ type: 'rewrite', source: '/*', destination: '/index.html' });
     // Not the API's host: that would be a cross-site call, and a third-party cookie.
-    expect(new URL(viteApiUrl).host).not.toBe(new URL(first!.destination.replace('*', '')).host);
+    expect(new URL(viteApiUrl).host).not.toBe(new URL(first!.destination.replaceAll('*', '')).host);
     expect(new URL(viteApiUrl).pathname).toBe('/');
     expect(csp).toMatch(/connect-src 'self';/);
   });
