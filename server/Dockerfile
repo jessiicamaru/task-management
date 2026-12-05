@@ -51,7 +51,10 @@ ENV NODE_ENV=production
 # The node binary links libstdc++ and libgcc. tini as PID 1: forwards SIGTERM to Node and reaps
 # zombies (Node as PID 1 does neither by default). The node user matches the official image's
 # (uid/gid 1000), so file ownership is what it was.
-RUN apk add --no-cache libstdc++ libgcc tini   && addgroup -g 1000 node   && adduser -u 1000 -G node -s /bin/sh -D node
+# `apk upgrade` first: the pinned base digest only moves when Dependabot bumps it, and Alpine ships
+# security fixes (busybox, openssl) as package updates in between. Without it a fix that already
+# exists fails the Trivy gate until the next base image release.
+RUN apk upgrade --no-cache   && apk add --no-cache libstdc++ libgcc tini   && addgroup -g 1000 node   && adduser -u 1000 -G node -s /bin/sh -D node
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 WORKDIR /app
 # Dependencies before code: a source-only change reuses this layer instead of reinstalling.
