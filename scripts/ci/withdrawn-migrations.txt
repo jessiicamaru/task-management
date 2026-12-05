@@ -7,3 +7,5 @@
 # A database where it DID apply (a local one migrated while its tables were empty) must drop what it
 # created and forget it: run its `down` first, or `DELETE FROM pgmigrations WHERE name = '<name>'`
 # after undoing it by hand.
+
+202612050001_users_initial_backfill.cjs  the #45 drill, broken on purpose (#167). Production deploy dep-dca0neavcj2c73d3jn9g ended update_failed (run 47522704110); the API stayed on 0.1.0+25a5c0d, and the deploy after this withdrawal succeeding shows pgmigrations never recorded it.
