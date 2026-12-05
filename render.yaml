@@ -14,9 +14,13 @@
 #   - connections are capped low (about 22 in total), hence DB_POOL_MAX=5.
 #   - the filesystem is ephemeral: nothing written to disk survives a deploy or a restart.
 #
-# Set by hand, not in this file (`sync: false`): CORS_ORIGINS — the web app's URL, known once its
-# static site exists (#66). Applying the blueprint asks for it; until it is set the API refuses to
-# boot in production, by design (#47).
+# Two values form a pair and must be changed together (#66):
+#   - the API's CORS_ORIGINS = the static site's exact origin (set by hand, `sync: false`: applying
+#     the blueprint asks for it; until it is set the API refuses to boot in production, #47);
+#   - the static site's VITE_API_URL = the API's URL, and its CSP connect-src allows the same URL.
+# Get either wrong and the UI loads but cannot sign in; the cause shows only in the browser console.
+# Render appends a suffix (`-0k2n`) when a service name is already taken on onrender.com, so the
+# real URLs are whatever the dashboard shows, not `<name>.onrender.com`.
 #
 # Region: Singapore, the nearest to the expected users. It cannot be changed after creation, and
 # the database and the service must share it, or every query crosses the internet.
@@ -80,3 +84,59 @@ services:
         value: --max-old-space-size=460
       - key: LOG_LEVEL
         value: info
+
+  # The React client (#66): a static site, not a route on the API container. It is free, served from
+  # Render's CDN and never sleeps, so the UI is fast even while the API behind it cold-starts.
+  - type: web
+    runtime: static
+    name: task-management-web
+    # Builds from the monorepo's web/ folder; Node comes from the repository's .nvmrc.
+    rootDir: web
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    # Same reason as the API: the pipeline deploys after CI passed (#45), a push alone does not.
+    autoDeploy: false
+    # Each preview would need its own origin in CORS_ORIGINS; off until that is decided on purpose.
+    pullRequestPreviewsEnabled: false
+    envVars:
+      # Inlined into the bundle at BUILD time (#51): changing it in the dashboard does nothing until
+      # the next build. It is public, never a secret. Keep it equal to the API's URL and to
+      # connect-src in the Content-Security-Policy below.
+      - key: VITE_API_URL
+        value: https://task-management-api-0k2n.onrender.com
+      - key: NODE_VERSION
+        value: '22'
+    routes:
+      # The SPA rewrite. Without it a deep link or a refresh on /projects/:id is a 404 from the
+      # static host; the Vite dev server rewrites on its own, so no local test would notice.
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      # Hashed file names: a new build makes new names, so these can be cached forever.
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      # Never cache the page that names the current assets, or a returning user keeps an old
+      # index.html that points at files the last deploy removed.
+      - path: /index.html
+        name: Cache-Control
+        value: no-cache
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      # Scripts only from this origin, API calls only to the API. 'unsafe-inline' for styles is for
+      # the style attributes the UI primitives set at runtime (positioning of menus and dialogs).
+      - path: /*
+        name: Content-Security-Policy
+        value: >-
+          default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
+          img-src 'self' data:; font-src 'self'; connect-src 'self'
+          https://task-management-api-0k2n.onrender.com; object-src 'none'; base-uri 'self';
+          form-action 'self'; frame-ancestors 'none'
