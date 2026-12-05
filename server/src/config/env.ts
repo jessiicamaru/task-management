@@ -1,3 +1,5 @@
+import { isIP } from 'node:net';
+
 import dotenv from 'dotenv';
 import { z } from 'zod';
 
@@ -11,6 +13,17 @@ export const DEV_JWT_SECRET_PLACEHOLDER = 'dev-only-secret-change-me-at-least-32
 export const DEV_CORS_ORIGIN = 'http://localhost:5173';
 
 const DURATION = /^\d+[smhd]$/;
+const PROXY_KEYWORDS = new Set(['loopback', 'linklocal', 'uniquelocal']);
+
+/** An address or CIDR block Express's `trust proxy` accepts, or one of its named ranges. */
+function isProxyEntry(entry: string): boolean {
+  if (PROXY_KEYWORDS.has(entry)) return true;
+  const [address = '', prefix, extra] = entry.split('/');
+  const family = isIP(address);
+  if (family === 0 || extra !== undefined) return false;
+  if (prefix === undefined) return true;
+  return /^\d+$/.test(prefix) && Number(prefix) <= (family === 4 ? 32 : 128);
+}
 const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 
 // Every message is written here rather than left to zod: default messages for enums and literals
@@ -82,6 +95,28 @@ const rawSchema = z.object({
       (origins) => !origins?.includes('*'),
       'must list explicit origins; * is invalid with credentialed CORS',
     ),
+  // Which hops in front of the API may set X-Forwarded-For, so req.ip is the real caller: the rate
+  // limiter's key and the address stored with a session. Either a hop count, or a comma-separated
+  // list of addresses, CIDR blocks and the names loopback, linklocal, uniquelocal. A list trusts
+  // only those senders, so a caller cannot forge an address by adding hops. Render needs the list
+  // (docs/deployment-render.md, #47): its chain varies between direct and proxied requests.
+  TRUST_PROXY: optionalString('a hop count or a comma-separated list of addresses').pipe(
+    z
+      .string()
+      .transform((v): number | string[] =>
+        /^\d+$/.test(v)
+          ? Number(v)
+          : v
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean),
+      )
+      .refine(
+        (v) => (typeof v === 'number' ? v <= 10 : v.length > 0 && v.every(isProxyEntry)),
+        'must be a hop count up to 10, or addresses, CIDR blocks, loopback, linklocal, uniquelocal',
+      )
+      .default(1),
+  ),
   RATE_LIMIT_WINDOW_MS: integer(1, Number.MAX_SAFE_INTEGER, 'a positive integer').default(60000),
   RATE_LIMIT_MAX: integer(1, Number.MAX_SAFE_INTEGER, 'a positive integer').default(100),
   // How long a SIGTERM drain may take before the process gives up and exits 1. Keep it below the
@@ -229,6 +264,7 @@ export function buildConfig(env: Env): Config {
     http: {
       port: env.PORT,
       corsOrigins: env.CORS_ORIGINS,
+      trustProxy: env.TRUST_PROXY,
     },
     db: {
       url: env.DATABASE_URL,
@@ -266,7 +302,7 @@ export type Config = DeepReadonly<{
   env: Env['NODE_ENV'];
   isProduction: boolean;
   isTest: boolean;
-  http: { port: number; corsOrigins: string[] };
+  http: { port: number; corsOrigins: string[]; trustProxy: number | string[] };
   db: { url: string; ssl: boolean; poolMax: number; slowQueryMs: number };
   seed: { force: boolean };
   jwt: { secret: string; accessTtl: string; refreshTtl: string };

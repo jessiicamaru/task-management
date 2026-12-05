@@ -47,7 +47,7 @@ describe('createApp', () => {
     expect(res.status).toBe(404);
   });
 
-  it('trusts exactly one proxy hop', () => {
+  it('trusts one proxy hop unless TRUST_PROXY says otherwise', () => {
     expect(app.get('trust proxy')).toBe(1);
   });
 });

@@ -56,10 +56,12 @@ export function createApp({
   app.disable('x-powered-by');
   app.locals.config = config;
 
-  // 1. Render terminates TLS at one proxy hop. Without this, req.ip is the proxy and the rate
-  //    limiter (#24) buckets the whole internet together. `true` would trust any X-Forwarded-For
-  //    and let a caller forge their IP.
-  app.set('trust proxy', 1);
+  // 1. Which hops may name the caller in X-Forwarded-For (TRUST_PROXY). Without it, req.ip is the
+  //    nearest proxy and the rate limiter (#24) buckets everyone behind it together; trusting every
+  //    hop would let a caller forge their address. On Render a request crosses Cloudflare, Render's
+  //    load balancer and, through the static site's /api rewrite, Render's egress too, so production
+  //    lists those networks instead of counting hops (#47).
+  app.set('trust proxy', config.http.trustProxy);
 
   // 2. Count every request before anything can reject it, so a graceful shutdown waits for it.
   app.use(lifecycle.track);
