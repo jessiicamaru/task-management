@@ -25,8 +25,15 @@ the boot.
 **Migrations are append-only once merged.** `node-pg-migrate` records only a migration's name, so
 editing, renaming or deleting one that has run leaves every database it ran on disagreeing with the
 code, silently. A fix is a new migration. A new migration's timestamp must also be later than every
-one on `main`. CI enforces both on pull requests (`scripts/ci/check-migrations.sh`), with no
-override.
+one on `main`. CI enforces both on pull requests (`scripts/ci/check-migrations.sh`).
+
+The one exception is a migration that never applied in production. A migration that fails there
+rolls back in its transaction and is never recorded, and the deploy fails (#45). A fix written as
+a new migration would never run, because the broken one runs first. Such a migration is deleted,
+and its name goes into `scripts/ci/withdrawn-migrations.txt` with the evidence that production
+never applied it. That list is the only override, and it is reviewed like code. A local database
+that did apply it (one migrated while its tables were empty) runs its `down` before pulling the
+deletion.
 
 **Every `down` must work.** CI runs `npm run migrate:roundtrip` against an empty database: it
 applies the migrations one at a time, reverts them one at a time, and checks that each `down`
