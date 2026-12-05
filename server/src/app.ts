@@ -122,6 +122,27 @@ export function createApp({
     }),
   );
 
+  // TEMPORARY (#152, #47): echoes which client address the API sees, directly and through the
+  // static site's /api proxy, so `trust proxy` and the limiter key can be set from evidence. It
+  // reflects only the caller's own request, and sits outside the API router so the OpenAPI route
+  // check does not see it. Removed by the #152 change.
+  app.get('/api/v1/_probe/client-address', (req, res) => {
+    const h = (name: string) => req.headers[name] ?? null;
+    res.json({
+      ip: req.ip,
+      ips: req.ips,
+      remoteAddress: req.socket.remoteAddress ?? null,
+      xForwardedFor: h('x-forwarded-for'),
+      cfConnectingIp: h('cf-connecting-ip'),
+      trueClientIp: h('true-client-ip'),
+      xRealIp: h('x-real-ip'),
+      forwarded: h('forwarded'),
+      via: h('via'),
+      rndrId: h('rndr-id'),
+      host: h('host'),
+    });
+  });
+
   // 8. The versioned API.
   app.use('/api/v1', apiRouter);
 
