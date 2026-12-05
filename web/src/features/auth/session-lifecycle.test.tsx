@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { useAuth } from './session';
 import { Providers } from '../../app/providers';
 import { makeUser } from '../../test/msw/fixtures';
-import { API, apiError, REFRESH_TOKEN_KEY, signedInAs } from '../../test/msw/handlers';
+import { API, apiError, cookieJar, SESSION_HINT_KEY, signedInAs } from '../../test/msw/handlers';
 import { setupMswServer } from '../../test/msw/server';
 
 const server = setupMswServer();
@@ -13,24 +13,49 @@ const server = setupMswServer();
 const renderSession = () =>
   renderHook(() => useAuth(), { wrapper: ({ children }) => <Providers>{children}</Providers> });
 
+/** Everything script can read: no refresh token may be in it (#152). */
+const readableByScript = () =>
+  JSON.stringify({ ...localStorage, ...sessionStorage, cookie: document.cookie });
+
 describe('session lifecycle', () => {
-  it('starts signed out when the stored refresh token is refused, and forgets it', async () => {
-    localStorage.setItem(REFRESH_TOKEN_KEY, 'rt_revoked');
+  it('starts signed out when the refresh cookie is refused, and forgets the hint', async () => {
+    localStorage.setItem(SESSION_HINT_KEY, '1');
+    cookieJar.refresh = 'rt_revoked';
     server.use(http.post(`${API}/auth/refresh`, () => apiError(401, 'invalid_token')));
 
     const { result } = renderSession();
 
     await waitFor(() => expect(result.current.status).toBe('unauthenticated'));
     expect(result.current.user).toBeNull();
-    expect(localStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull();
+    expect(localStorage.getItem(SESSION_HINT_KEY)).toBeNull();
   });
 
-  it('logs in: keeps the user and stores the refresh token the server issued', async () => {
+  it('does not try to refresh for a visitor who never signed in', async () => {
+    const refresh = vi.fn(() => apiError(401, 'invalid_token'));
+    server.use(http.post(`${API}/auth/refresh`, refresh));
+
+    const { result } = renderSession();
+
+    await waitFor(() => expect(result.current.status).toBe('unauthenticated'));
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('drops a refresh token a build before #152 left in localStorage', async () => {
+    localStorage.setItem('tm_refresh_token', 'rt_legacy');
+
+    const { result } = renderSession();
+
+    await waitFor(() => expect(result.current.status).toBe('unauthenticated'));
+    expect(localStorage.getItem('tm_refresh_token')).toBeNull();
+  });
+
+  it('logs in: keeps the user, and the refresh token stays in the cookie, out of reach of script', async () => {
     const user = makeUser();
     server.use(
-      http.post(`${API}/auth/login`, () =>
-        HttpResponse.json({ accessToken: 'at_1', refreshToken: 'rt_login', expiresIn: 900, user }),
-      ),
+      http.post(`${API}/auth/login`, ({ request }) => {
+        cookieJar.set(request, 'rt_login');
+        return HttpResponse.json({ accessToken: 'at_1', expiresIn: 900, user });
+      }),
     );
     const { result } = renderSession();
     await waitFor(() => expect(result.current.status).toBe('unauthenticated'));
@@ -39,16 +64,33 @@ describe('session lifecycle', () => {
 
     expect(result.current.status).toBe('authenticated');
     expect(result.current.user).toEqual(user);
-    expect(localStorage.getItem(REFRESH_TOKEN_KEY)).toBe('rt_login');
+    // Stored by the browser only because the login asked for credentials.
+    expect(cookieJar.refresh).toBe('rt_login');
+    expect(readableByScript()).not.toContain('rt_login');
+    expect(localStorage.getItem(SESSION_HINT_KEY)).toBe('1');
   });
 
-  it('logs out: revokes the refresh token on the server, clears the session, tells other tabs', async () => {
+  it('a reload after login restores the session through the cookie', async () => {
+    const user = makeUser();
+    server.use(...signedInAs(user));
+
+    const { result } = renderSession();
+
+    await waitFor(() => expect(result.current.status).toBe('authenticated'));
+    expect(result.current.user).toEqual(user);
+    expect(cookieJar.refresh).toBe('rt_1');
+  });
+
+  it('logs out: the server revokes the cookie’s token, the session clears, other tabs are told', async () => {
     const posted = vi.spyOn(BroadcastChannel.prototype, 'postMessage');
-    const revoked: unknown[] = [];
+    const revoked: (string | null)[] = [];
+    const bodies: string[] = [];
     server.use(
       ...signedInAs(makeUser()),
       http.post(`${API}/auth/logout`, async ({ request }) => {
-        revoked.push(await request.json());
+        revoked.push(cookieJar.sent(request));
+        bodies.push(await request.text());
+        cookieJar.set(request, null);
         return new HttpResponse(null, { status: 204 });
       }),
     );
@@ -57,9 +99,11 @@ describe('session lifecycle', () => {
 
     await act(() => result.current.logout());
 
-    expect(revoked).toEqual([{ refreshToken: 'rt_1' }]);
+    expect(revoked).toEqual(['rt_1']);
+    expect(bodies).toEqual(['']);
+    expect(cookieJar.refresh).toBeNull();
     expect(result.current.status).toBe('unauthenticated');
-    expect(localStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull();
+    expect(localStorage.getItem(SESSION_HINT_KEY)).toBeNull();
     expect(posted).toHaveBeenCalledWith('LOGOUT');
   });
 
@@ -74,6 +118,6 @@ describe('session lifecycle', () => {
     await act(() => result.current.logout());
 
     expect(result.current.status).toBe('unauthenticated');
-    expect(localStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull();
+    expect(localStorage.getItem(SESSION_HINT_KEY)).toBeNull();
   });
 });

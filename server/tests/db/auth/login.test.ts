@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as password from '../../../src/modules/auth/password.js';
 import { testApp } from '../../helpers/app.js';
-import { registerUser, uniqueEmail } from '../../helpers/auth.js';
+import { refreshCookieOf, registerUser, setCookieOf, uniqueEmail } from '../../helpers/auth.js';
 import { expectStatus } from '../../helpers/http.js';
 
 type PasswordModule = typeof password;
@@ -24,17 +24,35 @@ beforeEach(() => {
 });
 
 describe('POST /auth/login', () => {
-  it('returns an access token, a refresh token and the user', async () => {
+  it('returns an access token and the user, and the refresh token only as a cookie', async () => {
     const user = await registerUser(app);
 
     const res = expectStatus(await login(user.email, user.password), 200);
 
     expect(res.body).toEqual({
       accessToken: expect.any(String),
-      refreshToken: expect.any(String),
       expiresIn: expect.any(Number),
       user: expect.objectContaining({ id: user.id, email: user.email }),
     });
+    expect(JSON.stringify(res.body)).not.toContain(refreshCookieOf(res)!);
+  });
+
+  it('sets the refresh cookie HttpOnly, SameSite=Strict, scoped to /api/v1/auth, for the refresh TTL', async () => {
+    const user = await registerUser(app);
+
+    const cookie = setCookieOf(expectStatus(await login(user.email, user.password), 200));
+
+    expect(cookie?.value).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(cookie?.attributes).toEqual(
+      expect.arrayContaining([
+        'HttpOnly',
+        'SameSite=Strict',
+        'Path=/api/v1/auth',
+        `Max-Age=${7 * 24 * 60 * 60}`,
+      ]),
+    );
+    // Secure is production-only: the tests, like local development, run over plain http.
+    expect(cookie?.attributes).not.toContain('Secure');
   });
 
   it('answers a wrong password and an unknown email identically: 401 invalid_credentials', async () => {

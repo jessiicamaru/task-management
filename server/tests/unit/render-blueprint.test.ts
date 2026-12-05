@@ -27,6 +27,8 @@ interface Blueprint {
     autoDeploy: boolean;
     healthCheckPath: string;
     envVars: EnvVar[];
+    routes?: { type: string; source: string; destination: string }[];
+    headers?: { path: string; name: string; value: string }[];
   }[];
 }
 
@@ -34,6 +36,7 @@ const blueprint = parse(
   readFileSync(new URL('../../../render.yaml', import.meta.url), 'utf8'),
 ) as Blueprint;
 const api = blueprint.services.find((s) => s.name === 'task-management-api')!;
+const web = blueprint.services.find((s) => s.name === 'task-management-web')!;
 // Read by Node itself, not by the app's schema.
 const RUNTIME_VARIABLES = new Set(['NODE_OPTIONS']);
 
@@ -96,5 +99,24 @@ describe('render.yaml', () => {
     expect(
       readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8'),
     ).toContain('postgres:16-alpine');
+  });
+
+  /*
+   * #152: the browser reaches the API through the static site's own origin, so the refresh cookie
+   * is first-party (SameSite=Strict). The three settings only work together.
+   */
+  it('serves the API under the static site and points the UI at the site itself', () => {
+    const viteApiUrl = web.envVars.find((v) => v.key === 'VITE_API_URL')?.value ?? '';
+    const [first, ...rest] = web.routes ?? [];
+    const csp = web.headers?.find((h) => h.name === 'Content-Security-Policy')?.value ?? '';
+
+    // The first rule, or the SPA catch-all would answer /api/* with index.html.
+    expect(first).toMatchObject({ type: 'rewrite', source: '/api/*' });
+    expect(first?.destination).toMatch(/^https:\/\/[^/]+\.onrender\.com\/api\/\*$/);
+    expect(rest.at(-1)).toEqual({ type: 'rewrite', source: '/*', destination: '/index.html' });
+    // Not the API's host: that would be a cross-site call, and a third-party cookie.
+    expect(new URL(viteApiUrl).host).not.toBe(new URL(first!.destination.replaceAll('*', '')).host);
+    expect(new URL(viteApiUrl).pathname).toBe('/');
+    expect(csp).toMatch(/connect-src 'self';/);
   });
 });

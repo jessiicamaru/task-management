@@ -1,13 +1,13 @@
 import request from 'supertest';
-import { describe, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { testApp } from '../../helpers/app.js';
-import { registerUser } from '../../helpers/auth.js';
+import { refreshCookie, registerUser, setCookieOf } from '../../helpers/auth.js';
 import { expectStatus } from '../../helpers/http.js';
 
 const app = testApp();
 const logout = (refreshToken: string) =>
-  request(app).post('/api/v1/auth/logout').send({ refreshToken });
+  request(app).post('/api/v1/auth/logout').set('Cookie', refreshCookie(refreshToken));
 
 describe('POST /auth/logout', () => {
   it('revokes the refresh token, which then fails to refresh', async () => {
@@ -16,8 +16,41 @@ describe('POST /auth/logout', () => {
     expectStatus(await logout(user.refreshToken), 204);
 
     expectStatus(
-      await request(app).post('/api/v1/auth/refresh').send({ refreshToken: user.refreshToken }),
+      await request(app)
+        .post('/api/v1/auth/refresh')
+        .set('Cookie', refreshCookie(user.refreshToken)),
       401,
+    );
+  });
+
+  it('clears the cookie', async () => {
+    const user = await registerUser(app);
+
+    const cleared = setCookieOf(expectStatus(await logout(user.refreshToken), 204));
+
+    expect(cleared?.value).toBe('');
+    expect(cleared?.attributes).toEqual(expect.arrayContaining(['Path=/api/v1/auth', 'HttpOnly']));
+    expect(cleared?.raw).toMatch(/Expires=Thu, 01 Jan 1970/);
+  });
+
+  it('answers 204 without a cookie: there is nothing to revoke', async () => {
+    expectStatus(await request(app).post('/api/v1/auth/logout'), 204);
+  });
+
+  it('refuses a request from an origin not in CORS_ORIGINS, and revokes nothing', async () => {
+    const user = await registerUser(app);
+
+    const res = expectStatus(
+      await logout(user.refreshToken).set('Origin', 'https://evil.example'),
+      403,
+    );
+
+    expect(res.body.error.code).toBe('origin_not_allowed');
+    expectStatus(
+      await request(app)
+        .post('/api/v1/auth/refresh')
+        .set('Cookie', refreshCookie(user.refreshToken)),
+      200,
     );
   });
 

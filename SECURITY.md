@@ -31,9 +31,27 @@ about one of these is a known limitation rather than a surprise.
   out by one person, but a slow guess spread across many addresses is not stopped.
 - **The database certificate is not verified.** TLS to Render's PostgreSQL encrypts but does not
   authenticate the server ([ADR 0006](docs/adr/0006-postgres-tls-without-verification.md)).
-- **The web app keeps the refresh token in `localStorage`**, so a script injected into the page
-  could read it. React escapes rendered content, and nothing renders raw HTML, but it is not an
-  `HttpOnly` cookie.
+- **XSS can still act as the user while the page is open.** The refresh token is an `HttpOnly`
+  cookie that script cannot read ([ADR 0008](docs/adr/0008-refresh-token-httponly-cookie.md)), and
+  the access token lives in memory only. But a script injected into the page could still call the
+  API, refresh included, through the browser. React escapes rendered content, nothing renders raw
+  HTML, and the CSP allows scripts and connections to the site's own origin only.
+- **The client address depends on a list of proxy networks.** `TRUST_PROXY` trusts Cloudflare's
+  published ranges and Render's egress block to report the caller (`render.yaml`). Another Render
+  customer sending from that egress block could claim any address and spread its attempts over
+  many rate-limit buckets. If Cloudflare or Render change their ranges, the limiters key on the
+  unknown hop until the list is updated.
+
+## Sessions and CSRF
+
+- The access token (15 minutes) is returned in the body and kept in memory by the web app.
+- The refresh token (7 days, single use, rotated) is only ever a cookie: `tm_refresh`,
+  `HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth`. No response body carries it.
+- In production the browser reaches the API through the static site's own origin (`/api/*` is
+  proxied), so the cookie is first-party in every browser.
+- Login, refresh and logout are the only routes the cookie reaches. They refuse a request whose
+  `Origin` is not in `CORS_ORIGINS` (`403 origin_not_allowed`), on top of `SameSite=Strict`. Every
+  other route needs the bearer token, which a cross-site page cannot attach.
 
 ## What runs automatically
 

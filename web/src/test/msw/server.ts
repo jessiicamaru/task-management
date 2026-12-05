@@ -1,6 +1,8 @@
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll } from 'vitest';
 
+import { cookieJar } from './handlers';
+
 /*
  * MSW intercepts at the network layer, so the real API client runs — headers, the refresh
  * interceptor, error parsing — instead of a stubbed `fetch`. Opt in per test file with
@@ -15,6 +17,7 @@ export function setupMswServer() {
   afterEach(() => {
     server.resetHandlers();
     localStorage.clear();
+    cookieJar.refresh = null;
   });
   afterAll(() => server.close());
   return server;

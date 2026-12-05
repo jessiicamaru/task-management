@@ -3,13 +3,14 @@ import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { makeUser } from '../../test/msw/fixtures';
-import { API, apiError, REFRESH_TOKEN_KEY } from '../../test/msw/handlers';
+import { API, apiError, cookieJar, SESSION_HINT_KEY } from '../../test/msw/handlers';
 import { setupMswServer } from '../../test/msw/server';
 
 const server = setupMswServer();
 
 /*
- * #138. Two tabs are two copies of the app's modules sharing one localStorage: `vi.resetModules()`
+ * #138. Two tabs are two copies of the app's modules sharing one localStorage and one cookie jar
+ * (the refresh token is an HttpOnly cookie since #152): `vi.resetModules()`
  * between imports gives each its own session, API client and single-flight state, as two tabs have.
  * jsdom has no Web Locks API, so a minimal LockManager (one queue per lock name, like the browser's
  * exclusive mode) stands in for it.
@@ -61,16 +62,14 @@ function rotatingServer() {
   let validFrom = 0;
   server.use(
     http.post(`${API}/auth/refresh`, async ({ request }) => {
-      const { refreshToken } = (await request.json()) as { refreshToken: string };
+      // Read when the request is sent, as the browser attaches the cookie.
+      const refreshToken = cookieJar.sent(request) ?? '';
       presented.push(refreshToken);
       if (refreshToken !== `rt_${current}`) return apiError(401, 'invalid_token');
       await new Promise((resolve) => setTimeout(resolve, 20));
       current += 1;
-      return HttpResponse.json({
-        accessToken: `at_${current}`,
-        refreshToken: `rt_${current}`,
-        expiresIn: 900,
-      });
+      cookieJar.set(request, `rt_${current}`);
+      return HttpResponse.json({ accessToken: `at_${current}`, expiresIn: 900 });
     }),
     http.get(`${API}/auth/me`, () => HttpResponse.json({ user: makeUser() })),
     http.get(`${API}/projects`, ({ request }) => {
@@ -91,7 +90,8 @@ function rotatingServer() {
 }
 
 beforeEach(() => {
-  localStorage.setItem(REFRESH_TOKEN_KEY, 'rt_0');
+  localStorage.setItem(SESSION_HINT_KEY, '1');
+  cookieJar.refresh = 'rt_0';
 });
 
 afterEach(() => {
@@ -99,7 +99,7 @@ afterEach(() => {
 });
 
 describe('two tabs starting at once', () => {
-  it('refresh one after the other, each with the token the other just stored, and both stay signed in', async () => {
+  it('refresh one after the other, each with the cookie the other just rotated, and both stay signed in', async () => {
     installLocks();
     const { presented } = rotatingServer();
 
@@ -113,7 +113,7 @@ describe('two tabs starting at once', () => {
     await waitFor(() => expect(second.result.current.status).toBe('authenticated'));
     // No token presented twice: the server never saw a replay.
     expect(presented).toEqual(['rt_0', 'rt_1']);
-    expect(localStorage.getItem(REFRESH_TOKEN_KEY)).toBe('rt_2');
+    expect(cookieJar.refresh).toBe('rt_2');
   });
 });
 
@@ -134,17 +134,19 @@ describe('a refresh that fails for another reason than the session ending', () =
 
     expect(error).toBeInstanceOf(tab.ApiError);
     expect((error as { status: number }).status).not.toBe(401);
-    expect(localStorage.getItem(REFRESH_TOKEN_KEY)).toBe('rt_1');
+    expect(cookieJar.refresh).toBe('rt_1');
+    expect(localStorage.getItem(SESSION_HINT_KEY)).toBe('1');
     expect(tab.result.current.status).toBe('authenticated');
   });
 
-  it('starts signed out but keeps the token when the API is down at load, so the next load restores it', async () => {
+  it('starts signed out but keeps the session hint when the API is down at load, so the next load restores it', async () => {
     server.use(http.post(`${API}/auth/refresh`, () => apiError(503, 'service_unavailable')));
 
     const tab = await openTab();
 
     await waitFor(() => expect(tab.result.current.status).toBe('unauthenticated'));
-    expect(localStorage.getItem(REFRESH_TOKEN_KEY)).toBe('rt_0');
+    expect(localStorage.getItem(SESSION_HINT_KEY)).toBe('1');
+    expect(cookieJar.refresh).toBe('rt_0');
   });
 
   it('still ends the session when the server refuses the refresh token (401)', async () => {
@@ -153,6 +155,6 @@ describe('a refresh that fails for another reason than the session ending', () =
     const tab = await openTab();
 
     await waitFor(() => expect(tab.result.current.status).toBe('unauthenticated'));
-    expect(localStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull();
+    expect(localStorage.getItem(SESSION_HINT_KEY)).toBeNull();
   });
 });

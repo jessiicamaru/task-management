@@ -41,8 +41,13 @@ import type { commentPage, projectPage, taskPage } from '../../src/openapi/docum
 describe('OpenAPI response schemas match the service return types', () => {
   it('auth', () => {
     expectTypeOf<z.output<typeof userSchema>>().toEqualTypeOf<UserRow>();
-    expectTypeOf<z.output<typeof authSessionSchema>>().toEqualTypeOf<AuthSessionResult>();
-    expectTypeOf<z.output<typeof tokenPairSchema>>().toEqualTypeOf<RefreshResult>();
+    // The service also returns the refresh token; the controller moves it to the cookie (#152).
+    expectTypeOf<z.output<typeof authSessionSchema>>().toEqualTypeOf<
+      Omit<AuthSessionResult, 'refreshToken'>
+    >();
+    expectTypeOf<z.output<typeof tokenPairSchema>>().toEqualTypeOf<
+      Omit<RefreshResult, 'refreshToken'>
+    >();
   });
 
   it('projects', () => {

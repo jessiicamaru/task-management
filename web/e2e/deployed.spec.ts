@@ -8,12 +8,14 @@ import { API, loginViaApi, newUser } from './support';
  * deployed-e2e.yml), and only through playwright.deployed.config.ts, never against compose.
  *
  * It targets the seams between the two deployments, which no local test can see:
- *   - CORS_ORIGINS out of sync with the site origin  -> a CORS error in the console
+ *   - CORS_ORIGINS out of sync with the site origin  -> login refused (403), or a CORS error
  *   - a missing SPA rewrite                          -> a deep link 404s after a hard reload
- *   - session bootstrap broken cross-origin          -> signed out after a reload
+ *   - a missing /api/* rewrite                       -> the UI cannot reach the API at all
+ *   - the refresh cookie lost through the rewrite    -> signed out after a reload
  *   - the old instance still serving                 -> /healthz names another commit
  * The reload also proves the silent refresh in production: the access token lives in memory only,
- * so the reloaded page is authenticated solely through POST /auth/refresh.
+ * and the refresh token in an HttpOnly cookie (#152), so the reloaded page is authenticated solely
+ * by the browser sending that cookie to POST /auth/refresh, through the site's own origin.
  *
  * Test data: each run registers a unique `deployed-…@e2e.test` user and deletes its project at the
  * end. Users cannot be deleted through the API yet; docs/deployment-render.md has the sweep.
@@ -55,6 +57,25 @@ test('the deployed site and API work together, end to end', async ({ page, reque
       await page.getByLabel('Password').fill(user.password);
       await page.getByRole('button', { name: 'Sign In' }).click();
       await expect(page).toHaveURL(/\/projects$/);
+    });
+
+    await test.step('the refresh token is a first-party HttpOnly cookie, unreadable by script', async () => {
+      const site = new URL(page.url());
+      const refresh = (await page.context().cookies()).find((c) => c.name === 'tm_refresh');
+      expect(refresh, 'login set the refresh cookie on the site').toMatchObject({
+        domain: site.hostname,
+        path: '/api/v1/auth',
+        httpOnly: true,
+        secure: true,
+        sameSite: 'Strict',
+      });
+      // A string: the e2e project has no DOM types; this runs in the page.
+      const readable = String(
+        await page.evaluate(
+          'JSON.stringify({ ...localStorage, ...sessionStorage, cookie: document.cookie })',
+        ),
+      );
+      expect(readable).not.toContain(refresh!.value);
     });
 
     await test.step('create a project and a task', async () => {

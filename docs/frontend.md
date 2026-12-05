@@ -47,10 +47,14 @@ flowchart LR
 ## The session
 
 - The **access token lives in memory** only. It is gone on reload, and the app gets a new one at
-  start-up from the refresh token, which is kept in `localStorage` ([SECURITY.md](../SECURITY.md)
-  lists what that costs).
+  start-up from the refresh token. That is an `HttpOnly` cookie the browser sends to
+  `/api/v1/auth/refresh`; script never sees it ([ADR 0008](adr/0008-refresh-token-httponly-cookie.md)).
+  `localStorage` holds only `tm_session`, a hint that there may be a session to restore, so a
+  visitor who never signed in sends no refresh. The auth calls use `credentials: 'include'`: locally
+  the API is another origin (`:3000`), and without it the browser would neither store nor send the
+  cookie.
 - **One refresh at a time.** When several requests hit `401 token_expired` together, the first
-  starts a refresh and the others wait for it. Each would otherwise present the same refresh token,
+  starts a refresh and the others wait for it. Each would otherwise send the same refresh cookie,
   and the server treats the second use as theft and ends every session of the user
   ([ADR 0002](adr/0002-opaque-refresh-tokens.md)). `features/auth/refresh-dedupe.test.tsx` is the
   regression test; it fails when the guard is removed.

@@ -6,7 +6,7 @@
   },
   "violations": {
     "fileLines": {
-      "server/src/openapi/document.ts": 543
+      "server/src/openapi/document.ts": 531
     },
     "folderFiles": {},
     "complexity": {
@@ -14,7 +14,7 @@
       "web/src/features/projects/permissions.ts can": 51,
       "web/src/features/tasks/TaskDrawer.tsx TaskDrawer": 24,
       "web/src/features/tasks/TasksBoardPage.tsx TasksBoardPage": 24,
-      "web/src/lib/api-client.ts request": 49
+      "web/src/lib/api-client.ts request": 47
     }
   }
 }

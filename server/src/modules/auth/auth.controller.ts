@@ -1,7 +1,9 @@
 import type { NextFunction, Request, Response } from 'express';
 
-import type { LoginInput, LogoutInput, RefreshInput, RegisterInput } from './auth.schema.js';
+import type { LoginInput, RegisterInput } from './auth.schema.js';
 import { authService, type AuthService } from './auth.service.js';
+import { clearRefreshCookie, readRefreshCookie, setRefreshCookie } from './refresh-cookie.js';
+import { UnauthorizedError } from '../../utils/errors.js';
 
 export class AuthController {
   constructor(private readonly service: AuthService = authService) {}
@@ -31,8 +33,10 @@ export class AuthController {
         userAgent: req.headers['user-agent'],
         ip: req.ip,
       };
-      const result = await this.service.login(input, clientMeta);
-      res.status(200).json(result);
+      const { refreshToken, ...session } = await this.service.login(input, clientMeta);
+      // The refresh token goes in the HttpOnly cookie only, never the body (#152).
+      setRefreshCookie(res, refreshToken);
+      res.status(200).json(session);
     } catch (err) {
       next(err);
     }
@@ -40,22 +44,26 @@ export class AuthController {
 
   refresh = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const input = req.body as RefreshInput;
+      const presented = readRefreshCookie(req);
+      if (!presented) throw new UnauthorizedError('No refresh token cookie', 'invalid_token');
       const clientMeta = {
         userAgent: req.headers['user-agent'],
         ip: req.ip,
       };
-      const result = await this.service.refresh(input.refreshToken, clientMeta);
-      res.status(200).json(result);
+      const { refreshToken, ...pair } = await this.service.refresh(presented, clientMeta);
+      setRefreshCookie(res, refreshToken);
+      res.status(200).json(pair);
     } catch (err) {
+      // Invalid, expired, reused: the cookie is worthless, so the browser should stop sending it.
+      if (err instanceof UnauthorizedError) clearRefreshCookie(res);
       next(err);
     }
   };
 
   logout = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const input = req.body as LogoutInput;
-      await this.service.logout(input?.refreshToken);
+      await this.service.logout(readRefreshCookie(req));
+      clearRefreshCookie(res);
       res.status(204).end();
     } catch (err) {
       next(err);

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { query } from '../../../src/db/pool.js';
 import { hashToken } from '../../../src/modules/auth/tokens.js';
 import { testApp } from '../../helpers/app.js';
-import { registerUser } from '../../helpers/auth.js';
+import { refreshCookie, registerUser } from '../../helpers/auth.js';
 
 /*
  * The limiters are replaced with pass-throughs here: twenty concurrent refreshes from one IP are
@@ -22,7 +22,7 @@ vi.mock('../../../src/middlewares/rate-limit.js', () => {
 });
 const app = testApp();
 const refresh = (refreshToken: string) =>
-  request(app).post('/api/v1/auth/refresh').send({ refreshToken });
+  request(app).post('/api/v1/auth/refresh').set('Cookie', refreshCookie(refreshToken));
 
 describe('POST /auth/refresh under concurrency', () => {
   /*

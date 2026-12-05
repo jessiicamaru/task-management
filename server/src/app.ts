@@ -124,25 +124,12 @@ export function createApp({
     }),
   );
 
-  // TEMPORARY (#152, #47): echoes which client address the API sees, directly and through the
-  // static site's /api proxy, so `trust proxy` and the limiter key can be set from evidence. It
-  // reflects only the caller's own request, and sits outside the API router so the OpenAPI route
-  // check does not see it. Removed by the #152 change.
+  //    The caller's address as the API resolved it (TRUST_PROXY), for the post-deploy smoke test
+  //    (#47): directly and through the static site's /api rewrite it must be the caller, never a
+  //    proxy. Only the caller's own address is returned. Outside the API router and its limiter: a
+  //    diagnostic, not part of the documented API.
   app.get('/api/v1/_probe/client-address', (req, res) => {
-    const h = (name: string) => req.headers[name] ?? null;
-    res.json({
-      ip: req.ip,
-      ips: req.ips,
-      remoteAddress: req.socket.remoteAddress ?? null,
-      xForwardedFor: h('x-forwarded-for'),
-      cfConnectingIp: h('cf-connecting-ip'),
-      trueClientIp: h('true-client-ip'),
-      xRealIp: h('x-real-ip'),
-      forwarded: h('forwarded'),
-      via: h('via'),
-      rndrId: h('rndr-id'),
-      host: h('host'),
-    });
+    res.json({ ip: req.ip });
   });
 
   // 8. The versioned API.

@@ -103,7 +103,8 @@ describe('Full Auth Flow Integration Tests', () => {
 
       expect(res.status).toBe(200);
       expect(res.body).toHaveProperty('accessToken');
-      expect(res.body).toHaveProperty('refreshToken');
+      expect(res.body).not.toHaveProperty('refreshToken');
+      expect(String(res.headers['set-cookie'])).toMatch(/^tm_refresh=.+; .*HttpOnly/);
       expect(res.body.user).toEqual({
         id: user.id,
         email: user.email,
@@ -154,7 +155,7 @@ describe('Full Auth Flow Integration Tests', () => {
     it('returns 204 No Content', async () => {
       const res = await request(app)
         .post('/api/v1/auth/logout')
-        .send({ refreshToken: 'active-token-to-revoke' });
+        .set('Cookie', 'tm_refresh=active-token-to-revoke');
 
       expect(res.status).toBe(204);
     });

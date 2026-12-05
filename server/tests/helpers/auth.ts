@@ -65,9 +65,29 @@ export async function loginAs(
     await request(app).post('/api/v1/auth/login').send({ email, password }),
     200,
   );
-  const { accessToken, refreshToken } = res.body as { accessToken: string; refreshToken: string };
-  return { accessToken, refreshToken };
+  const { accessToken } = res.body as { accessToken: string };
+  return { accessToken, refreshToken: refreshCookieOf(res)! };
 }
+
+/** The tm_refresh cookie's value in a response's Set-Cookie, or undefined (#152). */
+export function refreshCookieOf(res: request.Response): string | undefined {
+  return setCookieOf(res)?.value;
+}
+
+/** The tm_refresh Set-Cookie line of a response, split into its value and attributes. */
+export function setCookieOf(
+  res: request.Response,
+): { value: string; attributes: string[]; raw: string } | undefined {
+  const header = res.headers['set-cookie'] as string[] | string | undefined;
+  const lines = Array.isArray(header) ? header : header ? [header] : [];
+  const raw = lines.find((l) => l.startsWith('tm_refresh='));
+  if (!raw) return undefined;
+  const [pair = '', ...attributes] = raw.split(';').map((p) => p.trim());
+  return { value: decodeURIComponent(pair.slice('tm_refresh='.length)), attributes, raw };
+}
+
+/** A Cookie header carrying a refresh token, the way the browser sends it. */
+export const refreshCookie = (token: string): string => `tm_refresh=${encodeURIComponent(token)}`;
 
 /**
  * Supertest calls with the user's bearer token already set:

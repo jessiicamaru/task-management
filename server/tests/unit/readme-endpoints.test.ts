@@ -13,7 +13,7 @@ import { buildOpenApiDocument } from '../../src/openapi/document.js';
 const METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const;
 
 const readme = readFileSync(new URL('../../../README.md', import.meta.url), 'utf8');
-const ROW = /^\| (GET|POST|PUT|PATCH|DELETE) \| `([^`]+)` \| (–|bearer) \|/gm;
+const ROW = /^\| (GET|POST|PUT|PATCH|DELETE) \| `([^`]+)` \| (–|bearer|cookie) \|/gm;
 const listed = [...readme.matchAll(ROW)].map(
   ([, method, path, auth]) => `${method} ${path} ${auth}`,
 );
@@ -24,8 +24,9 @@ const actual = Object.entries(document.paths ?? {}).flatMap(([path, item]) =>
     const operation = item?.[method] as { security?: Record<string, unknown>[] };
     // An operation without its own `security` inherits the document's (bearer).
     const security = operation.security ?? document.security ?? [];
-    const bearer = security.some((requirement) => Object.keys(requirement).length > 0);
-    return `${method.toUpperCase()} ${path} ${bearer ? 'bearer' : '–'}`;
+    const schemes = security.flatMap((requirement) => Object.keys(requirement));
+    const auth = schemes.includes('refreshCookie') ? 'cookie' : schemes.length > 0 ? 'bearer' : '–';
+    return `${method.toUpperCase()} ${path} ${auth}`;
   }),
 );
 
