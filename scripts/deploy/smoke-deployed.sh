@@ -67,9 +67,20 @@ elif [ "$MODE" = web ]; then
   printf '%s' "$page" | grep -q '<div id="root">' || fail "deep link did not serve index.html"
 
   echo "==> the bundle points at $api and the CSP allows it"
-  asset=$(printf '%s' "$page" | grep -o '/assets/index-[A-Za-z0-9_-]*\.js' | head -n1)
-  [ -n "$asset" ] || fail "no /assets/index-*.js in index.html"
-  curl -fsS -m 30 "$URL$asset" | grep -qF "$api" || fail "the bundle does not contain $api: VITE_API_URL is wrong, rebuild needed"
+  # The URL sits in whichever chunk imports the API client (a lazily loaded one, today), so search
+  # the entry script and every chunk it names.
+  entry=$(printf '%s' "$page" | grep -o '/assets/index-[A-Za-z0-9_-]*\.js' | head -n1)
+  [ -n "$entry" ] || fail "no /assets/index-*.js in index.html"
+  chunks=$(curl -fsS -m 30 "$URL$entry" | grep -o '[A-Za-z0-9_-]*-[A-Za-z0-9_-]\{8\}\.js' | sort -u)
+  found=""
+  for f in "${entry#/assets/}" $chunks; do
+    if curl -fsS -m 30 "$URL/assets/$f" 2> /dev/null | grep -qF "$api"; then
+      found="$f"
+      break
+    fi
+  done
+  [ -n "$found" ] || fail "no bundle file contains $api: VITE_API_URL is wrong, rebuild needed"
+  echo "API URL found in /assets/$found"
   csp=$(curl -fsSI -m 30 "$URL/" | tr -d '\r' | sed -n 's/^[Cc]ontent-[Ss]ecurity-[Pp]olicy: //p')
   printf '%s' "$csp" | grep -qF "$api" || fail "CSP connect-src does not allow $api"
 
