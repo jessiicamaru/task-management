@@ -2,7 +2,9 @@
 #
 # Run it from Actions → rollback → Run workflow, with the :sha- tag to go back to (the 30 most recent
 # are kept in GHCR by `prune`). It deploys that exact image through the same script as a normal
-# deploy, then runs the same smoke test against the commit the tag was built from.
+# deploy, then runs the smoke test FROM the commit the tag was built from: the script on main checks
+# what main's code does (since #164, the refresh cookie), which an older image never did. Running
+# main's script would fail a rollback that worked.
 #
 # What it does NOT undo: database migrations. The older image must work with the current schema,
 # which is why migrations are expand/contract (#11): a column is added in one release and dropped
@@ -37,6 +39,9 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The whole history, to read the smoke test as it was at the tag's commit.
+          fetch-depth: 0
 
       - name: Check the tag
         id: tag
@@ -54,8 +59,17 @@ jobs:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
         run: sh scripts/deploy/render-deploy.sh "${{ vars.RENDER_API_SERVICE_ID }}" image "${{ steps.tag.outputs.image }}"
 
-      - name: Smoke test the rolled-back API
+      - name: Smoke test the rolled-back API, with that commit's own smoke test
         env:
           SMOKE_TEST_EMAIL: ${{ secrets.SMOKE_TEST_EMAIL }}
           SMOKE_TEST_PASSWORD: ${{ secrets.SMOKE_TEST_PASSWORD }}
-        run: sh scripts/deploy/smoke-deployed.sh api "${{ vars.API_URL }}" "${{ steps.tag.outputs.sha }}"
+          SHA: ${{ steps.tag.outputs.sha }}
+        run: |
+          smoke="$RUNNER_TEMP/smoke-deployed.sh"
+          if git show "$SHA:scripts/deploy/smoke-deployed.sh" > "$smoke" 2> /dev/null; then
+            echo "smoke test from $SHA"
+          else
+            echo "::warning::$SHA has no scripts/deploy/smoke-deployed.sh; using main's"
+            cp scripts/deploy/smoke-deployed.sh "$smoke"
+          fi
+          sh "$smoke" api "${{ vars.API_URL }}" "$SHA"

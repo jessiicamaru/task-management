@@ -240,16 +240,18 @@ after every gate passed on the same commit:
 - **`deploy api`** deploys the image `publish` just pushed (`ghcr.io/…:sha-<short>`, never
   `latest`) through the Render API, then polls until the deploy is `live`. It fails on
   `build_failed`, `update_failed` or a 15-minute timeout. After that, `scripts/deploy/smoke-deployed.sh`
-  checks three things against the real URL:
+  checks against the real URL:
   - `/healthz` reports **the merged commit**, which proves the new build is the one serving;
   - `/readyz` reports `database: ok`;
-  - a login with the smoke-test account succeeds.
+  - the API sees the caller's public address, not a proxy's (`TRUST_PROXY`, #47);
+  - a login with the smoke-test account succeeds, its body has no `refreshToken`, and it sets
+    `tm_refresh` with `HttpOnly`, `Secure`, `SameSite=Strict` and `Path=/api/v1/auth` (#152).
 - **`deploy web`** builds the static site on Render from the same commit, after the API when both
-  changed. It then checks four things:
-  - a deep link serves `index.html`, so the rewrite works;
-  - the bundle contains `API_URL`;
-  - the CSP allows `API_URL`;
-  - the API's CORS allows the site's origin.
+  changed. It then checks:
+  - a deep link serves `index.html`, so the SPA rewrite works;
+  - the bundle calls the site's own URL (`WEB_URL`), and the CSP's `connect-src` is `'self'`;
+  - `WEB_URL/api/*` reaches the API, which sees the same caller as on its own URL;
+  - the API's CORS allows the site's origin, which login, refresh and logout also require.
 
 Both jobs are skipped until the deploy is configured. To turn them on, once:
 
@@ -316,7 +318,14 @@ fail, the deploy fails and the previous instance keeps serving — nothing to do
 
 If they **succeed** and the new code then misbehaves, redeploy the previous image. Use *Actions →
 rollback → Run workflow* with its tag (e.g. `sha-4fe71be`): it checks the tag still exists in GHCR,
-deploys it through the same script and runs the same smoke test against that commit. Render's own
+deploys it through the same script, and runs **that commit's own** smoke test against it. Main's
+script checks what main's code does, which an older image may never have done.
+
+Mind the web client. The workflow rolls back the API only. If the rollback crosses a change to
+the API's contract, the deployed UI still expects the newer API. Before #164 the API returned the
+refresh token in the body and set no cookie, so with the current UI sign-in works but a reload
+signs the user out. Roll the static site back too (its *Deploys* → *Rollback*), or roll forward
+quickly. Render's own
 button (the service → *Deploys* → previous deploy → *Rollback*) does the same without the checks.
 Afterwards `main` is ahead of production and the next merge deploys it again, so revert or fix the
 bad commit on `main` first. The migration stays applied: rolling back
