@@ -75,9 +75,24 @@ services:
         value: 7d
       - key: CORS_ORIGINS
         sync: false
+      # Who may name the caller in X-Forwarded-For (#47). Measured on this deployment: a direct
+      # request arrives as `client, <Cloudflare>, <Render LB 10.x>`; one through the static site's
+      # /api rewrite as `client, <Cloudflare>, <Cloudflare>, <Render egress 74.220.48.x>,
+      # <Cloudflare>, <Render LB 10.x>`. A hop count cannot fit both, so trust those networks by
+      # address: loopback and uniquelocal (Render's own hops), Cloudflare's published ranges
+      # (cloudflare.com/ips), and the Render egress block. req.ip is then the first address from
+      # the right that none of them owns, which a caller cannot forge by prepending addresses.
+      - key: TRUST_PROXY
+        value: >-
+          loopback, uniquelocal, 74.220.48.0/24,
+          173.245.48.0/20, 103.21.244.0/22, 103.22.200.0/22, 103.31.4.0/22, 141.101.64.0/18,
+          108.162.192.0/18, 190.93.240.0/20, 188.114.96.0/20, 197.234.240.0/22, 198.41.128.0/17,
+          162.158.0.0/15, 104.16.0.0/13, 104.24.0.0/14, 172.64.0.0/13, 131.0.72.0/22,
+          2400:cb00::/32, 2606:4700::/32, 2803:f800::/32, 2405:b500::/32, 2405:8100::/32,
+          2a06:98c0::/29, 2c0f:f248::/32
       # The free PostgreSQL's ceiling is about 22 connections, shared with migrations and psql.
       - key: DB_POOL_MAX
-        value: '5'
+        value: "5"
       # 512 MB instance: collect before the container is OOM-killed, which leaves no log at all.
       # A starting value from #47, to be measured under load.
       - key: NODE_OPTIONS

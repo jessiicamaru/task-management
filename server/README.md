@@ -41,7 +41,7 @@ placeholder, and `CORS_ORIGINS` is required; `*` is refused everywhere.
 
 [`src/app.ts`](src/app.ts) builds the app with `createApp()` — a factory, so tests build one per
 suite and nothing opens a connection on import. The middleware order is load-bearing and commented
-in place: trust one proxy hop → request logging → helmet → CORS → compression → body parsing (100 KB
+in place: trust the proxies `TRUST_PROXY` names (one hop by default) → request logging → helmet → CORS → compression → body parsing (100 KB
 limit) → health routes → `/api/v1` ([`src/routes/index.ts`](src/routes/index.ts)) → 404 → error
 handler. CORS always sends credentials, so `CORS_ORIGINS` must list explicit origins; `*` is refused
 at boot. Errors use one shape: `{ "error": { "code", "message", "details", "requestId" } }`.

@@ -89,6 +89,7 @@ Every variable in `server/.env.example`, as set on the API service:
 | `JWT_REFRESH_TTL` | `7d` | blueprint |
 | `LOG_LEVEL` | `info` | blueprint |
 | `CORS_ORIGINS` | `https://task-management-web-j4mh.onrender.com` | **you** (`sync: false`) |
+| `TRUST_PROXY` | Cloudflare's ranges, Render's egress block, `loopback`, `uniquelocal` | blueprint (see below) |
 | `RATE_LIMIT_WINDOW_MS` | default `60000` | not set |
 | `RATE_LIMIT_MAX` | default `100` | not set |
 | `SHUTDOWN_TIMEOUT_MS` | default `10000` | not set |
@@ -191,7 +192,7 @@ memory. Each setting below has a wrong value that fails in a way that is hard to
 
 | Setting | Value on Render | Why, and what the wrong value does |
 | --- | --- | --- |
-| `trust proxy` | `1`, in code (`src/app.ts`) | `req.ip` is the caller, so each client gets its own rate-limit bucket. `false` keys every request on Render's proxy: one shared bucket, and one user's burst locks everyone out. `true` trusts the leftmost `X-Forwarded-For`, which the caller writes, so anyone escapes the limit by inventing an address. Both are covered by `tests/db/api/global-rate-limit.test.ts`. |
+| `TRUST_PROXY` | a list in `render.yaml`: `loopback`, `uniquelocal`, Cloudflare's published ranges, Render's egress `74.220.48.0/24` | `req.ip` is the caller, so each client gets its own rate-limit bucket and each session records the right address. Measured on this deployment, a direct request reaches the app as `client, <Cloudflare>, <Render LB 10.x>` and one through the static site's `/api` rewrite as `client, <Cloudflare>, <Cloudflare>, <Render egress>, <Cloudflare>, <Render LB 10.x>`. The default, one hop, took the load balancer for the caller: a handful of buckets for the whole internet. `true` trusts the leftmost `X-Forwarded-For`, which the caller writes. A list trusts only those networks, so a forged prefix is ignored (`tests/unit/trust-proxy.test.ts`, with the measured chains). If Cloudflare publishes new ranges or Render's egress moves, update the list: until then the limiter keys on the unknown hop. |
 | `DATABASE_URL` | the database's **internal** URL | The internal hostname (`dpg-…-a`) only resolves inside Render's private network. |
 | `DATABASE_SSL` | `true` with the external URL | **Refused at boot** in production when `DATABASE_URL` points at a public (dotted) host and SSL is off: password hashes and tokens would cross the internet in clear. Private hosts (`localhost`, `db`, Render's internal name) may run without it. With SSL on, the pool uses `rejectUnauthorized: false`: Render's certificate does not chain to a root the container trusts, and that is Render's documented setting. The stricter alternative is to download Render's CA and pass it as `ca:` in `src/db/pool.ts`; not done yet, and recorded here so the choice is visible. |
 | `DB_POOL_MAX` | `5` | Render's free PostgreSQL allows about 22 connections in total, shared by every instance, the migrations and any `psql` session. The default `10` is for a laptop. A burst larger than the pool queues and succeeds (`tests/db/api/pool-burst.test.ts`); a pool larger than the database's ceiling fails with `too many connections`, or hangs. |
@@ -209,9 +210,8 @@ waits 30 to 60 seconds while it starts. This is the platform, not a bug. The pos
 (#45) has to wait long enough to survive it. A keep-warm pinger works against the free tier and is
 not used.
 
-**Still to verify on the deployed service** (needs #45/#46): `req.ip` is the real caller, two
-clients get separate rate-limit buckets, `/readyz` reports `database: ok` with SSL, and the first
-request after 20 minutes idle succeeds.
+**Verified on the deployed service:** `/readyz` reports `database: ok` with SSL, and the first
+request after a sleep succeeds within the smoke test's 3-minute wait. `req.ip`, below.
 
 ## Deploy on green (#45)
 
@@ -318,6 +318,7 @@ and destroys their data.
 | The `deploy api` and `deploy web` jobs are always skipped, although everything is configured. | The service IDs and URLs were added as **environment** variables of `production`. A job's `if:` is evaluated before the job enters its environment, so only repository variables are visible there. | Move them to *Settings → Secrets and variables → Actions → Variables* (repository variables). |
 | `deploy api` deploys (`live`), then fails with `login returned HTTP 401`. | The smoke-test account did not exist yet. It had been "registered" while CORS still blocked the site, so the registration never reached the API. | Register the account on the live site, sign in once to be sure, then re-run the job. |
 | The web smoke test says the bundle does not contain the API URL, although the site works. | The API client is in a lazily loaded chunk (`App-*.js`), not in `index-*.js`. | Fixed in `scripts/deploy/smoke-deployed.sh`, which now searches every chunk the entry script names. |
+| Rate-limit headers from two different networks count down the **same** bucket, and one client's requests spread over several. | `trust proxy` was one hop. Render puts Cloudflare and its own load balancer in front, so one hop is the load balancer (`10.x`), not the caller. | `TRUST_PROXY` lists the networks in front of the API (above). Found by echoing `X-Forwarded-For` from the deployed API (#162). |
 | Every pull request is red in `audit` and `docker` with no code change. | New advisories were published: `cross-spawn` in npm, and busybox and openssl in the Alpine base. | Update the dependency; the runtime stage runs `apk upgrade`. Or accept the advisory in `.github/audit-allowlist.json` / `.trivyignore` with a reason and an expiry. |
 
 ### Failures the code refuses or the tests reproduce
