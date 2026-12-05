@@ -107,6 +107,13 @@ services:
       - key: NODE_VERSION
         value: '22'
     routes:
+      # Spike for #152: serve the API under the site's own origin, so the refresh token can become
+      # a SameSite=Strict HttpOnly cookie (one site, no third-party cookie for Safari to block).
+      # Nothing uses this path yet; it exists to measure whether Render proxies an external rewrite
+      # and which client IP reaches the API through it. Rules match in order: keep it first.
+      - type: rewrite
+        source: /api/*
+        destination: https://task-management-api-0k2n.onrender.com/api/*
       # The SPA rewrite. Without it a deep link or a refresh on /projects/:id is a 404 from the
       # static host; the Vite dev server rewrites on its own, so no local test would notice.
       - type: rewrite
