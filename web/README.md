@@ -192,4 +192,4 @@ the caller.
 `npm run dev` shows a **Fault** selector in the bottom-left corner. It makes every API call outside
 `/auth` fail a chosen way (401, 403, 404, 409, 429, 500, network down, or a 12-second response that
 crosses the cold-start threshold) so each treatment above can be checked by hand. It is compiled
-out of production builds (`import.meta.env.DEV`). `/dev/ui` shows every treatment side by side.
+out of production builds (`import.meta.env.DEV`).

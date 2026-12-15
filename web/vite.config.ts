@@ -64,8 +64,6 @@ export default defineConfig(({ mode }) => {
           'src/vite-env.d.ts',
           // The entry point: mounts <App /> into #root.
           'src/main.tsx',
-          // The /dev/ui gallery: every design-system state laid out for a visual check, no logic.
-          'src/app/routes/DevUi.tsx',
           // The fault injector's panel, rendered only under import.meta.env.DEV (App.tsx).
           'src/app/FaultInjectorPanel.tsx',
         ],

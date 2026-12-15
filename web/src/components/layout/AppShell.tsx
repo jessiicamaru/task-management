@@ -37,9 +37,6 @@ export function AppShell({ children }: { children?: ReactNode }) {
               <Link to="/projects" className="hover:text-fg transition-colors">
                 Projects
               </Link>
-              <Link to="/dev/ui" className="hover:text-fg transition-colors">
-                UI Kit
-              </Link>
             </nav>
           </div>
 

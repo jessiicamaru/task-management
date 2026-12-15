@@ -6,7 +6,6 @@ import { AppShell } from '../components/layout';
 import { LoginScreen, RegisterScreen } from '../features/auth';
 import { ProjectDetailPage, ProjectsListPage } from '../features/projects';
 import { TaskDrawer, TasksBoardPage } from '../features/tasks';
-import { DevUi } from './routes/DevUi';
 import { NotFound } from './routes/NotFound';
 
 /**
@@ -25,10 +24,6 @@ export const routes: RouteObject[] = [
       { path: '/login', element: <LoginScreen /> },
       { path: '/register', element: <RegisterScreen /> },
     ],
-  },
-  {
-    path: '/dev/ui',
-    element: <DevUi />,
   },
   {
     element: <ProtectedRoute />,
