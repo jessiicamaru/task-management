@@ -44,6 +44,7 @@ export function Avatar({ name = '', src, size = 'md', className, ...props }: Ava
         />
       ) : null}
       <span aria-hidden="true">{initials}</span>
+      <span>ádajdha</span>
     </div>
   );
 }
